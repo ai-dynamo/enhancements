@@ -1,0 +1,201 @@
+# Dependency-driven CI for frontend-crates with Bazel
+
+**Status**: Draft
+
+**Authors**: [Keiven Chang](https://github.com/keivenchang)
+
+**Category**: Architecture
+
+**Replaces**: N/A
+
+**Replaced By**: N/A
+
+**Sponsor**: TBD
+
+**Required Reviewers**: TBD (frontend-crates maintainers, devops)
+
+**Review Date**: TBD
+
+**Pull Request**: TBD
+
+**Implementation PR / Tracking Issue**: [DIS-3572](https://linear.app/nvidia/issue/DIS-3572), [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677), [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), [#704](https://github.com/ai-dynamo/frontend-crates/pull/704)
+
+# Summary
+
+Today every push to frontend-crates reruns every test. This proposal uses Bazel's dependency graph so a push reruns only the tests and conformance checks that read something it changed, and reuses the cached results of everything else. Cargo stays the source of truth for dependencies, releases, and local builds; Bazel only decides what CI needs to run.
+
+# Motivation
+
+frontend-crates CI takes about 30 minutes on every push, even for a one-line fix or a README edit. Cargo caches compiled code, but it never remembers that a test already passed, so every push reruns the full suite: about 4,000 Rust tests plus about 20 minutes of Python and browser conformance checks.
+
+The parser count keeps growing. We have 17 v2 tool-call parser families today; vLLM has about 55 and SGLang about 42. A change to one parser shouldn't rerun every parser's tests and conformance.
+
+The usual workaround is hand-written path rules ("if only Markdown changed, skip tests", "if only GLM changed, run GLM tests"). Those rules have to know every file each test reads, they drift as the code changes, and one wrong rule silently skips a test that should have failed.
+
+## Goals
+
+* A push reruns only the tests and conformance checks whose inputs changed; everything else is reused from a cache.
+* The decision comes from a dependency graph, not hand-written rules.
+* Cargo stays the only place people declare dependencies.
+* Adding a parser family doesn't make every push slower.
+
+### Non Goals
+
+* Replacing Cargo for releases, publishing to crates.io, or local development.
+* Moving the browser-based conformance checks into Bazel in the first phase.
+* Remote build execution.
+
+## Requirements
+
+### REQ 1 Safe Reuse
+
+A test result **MUST** be reused only when every declared input is byte-for-byte identical to a run that passed. Any change to an input **MUST** rerun the test.
+
+### REQ 2 Cargo Stays the Source of Truth
+
+`Cargo.toml` and `Cargo.lock` **MUST** remain the only files people edit for dependencies. Bazel's crate links **MUST** be generated from Cargo, and CI **MUST** fail if they drift.
+
+### REQ 3 Fail Safe
+
+If the graph can't answer which checks a change affects (query error, unknown file, missing baseline), CI **MUST** run everything. Pushes to `main` **MUST** always run everything.
+
+### REQ 4 Same Coverage
+
+The set of tests and checks **MUST** be the same as today when nothing is cached. The accounting that proves every required check ran **MUST** accept "passed with identical inputs" as a result.
+
+### REQ 5 Minimal Workflow Changes
+
+After the first workflow change, tuning which jobs run **SHOULD** happen in repository scripts (`ci/bazel/ci.sh`), not in `.github/workflows`.
+
+# Proposal
+
+## How it works
+
+Bazel keeps a map of what every test reads: source files, crates, and fixture folders. When a push lands, Bazel follows the arrows from the changed files. Everything the arrows reach reruns; everything else is reused from the cache. Splitting the code, tests, and conformance per parser family makes those chains short.
+
+## Example: a GLM parser fix plus a GLM conformance YAML change
+
+One push fixes `glm47.rs` and updates a GLM conformance YAML file. Only GLM's chain reruns: GLM's tests, GLM's parity check, GLM's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. Kimi, the 15 other parsers, their tests, and their conformance are reused. Docs like README.md aren't read by any test.
+
+```mermaid
+flowchart LR
+  subgraph Legend["Legend"]
+    direction TB
+    L1["Changed in this push"]:::changed
+    L2["Reruns"]:::rerun
+    L3["Reused from cache, no rerun"]:::cached
+    L4["No test reads it"]:::neutral
+  end
+
+  edit(["Push: fix glm47.rs and update a GLM conformance YAML"]):::changed
+  edit -.-> glm
+  edit -.-> glmfix
+
+  subgraph Code["Parser code"]
+    core["Shared parser core"]:::cached
+    glm["GLM parser"]:::changed
+    kimi["Kimi parser"]:::cached
+    others["15 other parsers"]:::cached
+  end
+
+  subgraph Tests["Rust tests"]
+    glmtests["GLM tests"]:::rerun
+    kimitests["Kimi tests"]:::cached
+    othertests["Other parsers' tests"]:::cached
+    coretests["Shared core tests"]:::cached
+    registry["Registry checks: every parser registered and wired"]:::rerun
+  end
+
+  subgraph Fixtures["Conformance fixtures, one folder per parser"]
+    glmfix["families/glm47/*.yaml"]:::changed
+    kimifix["families/kimi_k2"]:::cached
+    otherfix["other families' folders"]:::cached
+  end
+
+  subgraph Conformance["Conformance"]
+    glmparity["GLM parity: runs the GLM parser on its GOLDEN cases"]:::rerun
+    kimiparity["Kimi parity"]:::cached
+    otherparity["Other parsers' parity"]:::cached
+    glmpy["GLM fixture checks (Python, read files only)"]:::rerun
+    otherpy["Other fixture checks (Python)"]:::cached
+    site["Conformance website build"]:::rerun
+    browser["Website and browser checks"]:::rerun
+  end
+
+  docs["README.md and other docs"]:::neutral
+
+  core --> glm & kimi & others
+  core --> coretests
+  glm --> glmtests
+  kimi --> kimitests
+  others --> othertests
+  glm & kimi & others --> registry
+  glm --> glmparity
+  glmfix --> glmparity
+  kimi --> kimiparity
+  kimifix --> kimiparity
+  others --> otherparity
+  otherfix --> otherparity
+  glmfix --> glmpy
+  kimifix & otherfix --> otherpy
+  glmfix & kimifix & otherfix --> site
+  site --> browser
+
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef neutral fill:#eeeeee,stroke:#999,color:#000
+```
+
+| What a push changes | What reruns |
+| -- | -- |
+| One parser's code only (`glm47.rs`) | That parser's tests and parity check, plus the registry checks. Its fixture checks and the website are reused. |
+| One parser's conformance YAML only (`families/glm47/*.yaml`) | That parser's parity check and fixture checks, plus the website and browser checks. All Rust parser tests are reused. |
+| Both (this example) | The union of the two rows above, still only GLM's chain |
+| Shared parser code | Everything that uses it, which is correct |
+| Docs only (`*.md`) | Nothing |
+
+## What doesn't change
+
+Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does releases, publishing, and local builds. External crates already come from Cargo through rules_rust's crate_universe; the links between our own crates will be generated from `cargo metadata`.
+
+## Results so far (measured on CI)
+
+* README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
+* A warm-cache Bazel run reran 7 of 112 tests in 5.0 min.
+* With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
+* Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family split below fixes that.
+
+## Rollout
+
+1. [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `ci/bazel/ci.sh scope` hook so later changes are script-only.
+2. [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel.
+3. [frontend-crates#704](https://github.com/ai-dynamo/frontend-crates/pull/704): split v2 tests and conformance per parser family and make conformance reproducible from explicit inputs (no Bazel changes).
+4. Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects.
+5. Conformance speedups that help every run: rebalance the slow browser shards and cache the 13-minute replay test.
+
+# Alternate Solutions
+
+## Alt 1 Hand-written path rules in CI
+
+**Pros:** Small, no new tool.
+
+**Cons:** Rules must list every file each test reads, drift as code changes, and a wrong rule silently skips a failing test.
+
+**Reason Rejected:** Not safe at the size frontend-crates is heading to.
+
+## Alt 2 Split the Cargo job into parallel jobs
+
+**Pros:** No new build system; cuts wall clock when runners are free.
+
+**Cons:** Still runs every test on every push; costs more runner time; doesn't help when runners are busy.
+
+**Reason Rejected:** Doesn't reduce work, only spreads it.
+
+## Alt 3 A changed-crate script on top of Cargo
+
+**Pros:** Simple, uses `cargo metadata`.
+
+**Cons:** Crate-level only; doesn't track fixtures, data files, or `include_str!` inputs; no memory of earlier passes across branches.
+
+**Reason Rejected:** Too coarse and can miss test inputs.
