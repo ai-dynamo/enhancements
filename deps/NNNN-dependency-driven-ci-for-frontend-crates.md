@@ -78,68 +78,55 @@ Bazel keeps a map of what every test reads: source files, crates, and fixture fo
 One push fixes `glm47.rs` and updates a GLM conformance YAML file. Only GLM's chain reruns: GLM's tests, GLM's parity check, GLM's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. Kimi, the 15 other parsers, their tests, and their conformance are reused. Docs like README.md aren't read by any test.
 
 ```mermaid
-flowchart LR
-  subgraph Legend["Legend"]
-    direction TB
-    L1["Changed in this push"]:::changed
-    L2["Reruns"]:::rerun
-    L3["Reused from cache, no rerun"]:::cached
-    L4["No test reads it"]:::neutral
-  end
-
-  edit(["Push: fix glm47.rs and update a GLM conformance YAML"]):::changed
-  edit -.-> glm
-  edit -.-> glmfix
-
-  subgraph Code["Parser code"]
+flowchart TB
+  subgraph Inputs["Inputs: code and data"]
+    direction LR
     core["Shared parser core"]:::cached
-    glm["GLM parser"]:::changed
-    kimi["Kimi parser"]:::cached
-    others["15 other parsers"]:::cached
+    glm["GLM parser<br/>glm47.rs (edited)"]:::changed
+    other["16 other parsers"]:::cached
+    glmfix["GLM conformance YAML<br/>families/glm47/ (edited)"]:::changed
+    otherfix["Other families' YAML<br/>30 folders"]:::cached
+    docs["README.md, other docs"]:::neutral
   end
 
-  subgraph Tests["Rust tests"]
-    glmtests["GLM tests"]:::rerun
-    kimitests["Kimi tests"]:::cached
-    othertests["Other parsers' tests"]:::cached
+  subgraph Checks["Tests and conformance checks"]
+    direction LR
     coretests["Shared core tests"]:::cached
-    registry["Registry checks: every parser registered and wired"]:::rerun
-  end
-
-  subgraph Fixtures["Conformance fixtures, one folder per parser"]
-    glmfix["families/glm47/*.yaml"]:::changed
-    kimifix["families/kimi_k2"]:::cached
-    otherfix["other families' folders"]:::cached
-  end
-
-  subgraph Conformance["Conformance"]
-    glmparity["GLM parity: runs the GLM parser on its GOLDEN cases"]:::rerun
-    kimiparity["Kimi parity"]:::cached
+    glmtests["GLM tests"]:::rerun
+    othertests["Other parsers' tests"]:::cached
+    registry["Registry checks<br/>(cover every parser)"]:::rerun
+    glmparity["GLM parity<br/>runs GLM on its GOLDEN cases"]:::rerun
     otherparity["Other parsers' parity"]:::cached
-    glmpy["GLM fixture checks (Python, read files only)"]:::rerun
-    otherpy["Other fixture checks (Python)"]:::cached
-    site["Conformance website build"]:::rerun
-    browser["Website and browser checks"]:::rerun
+    glmpy["GLM fixture checks<br/>(Python, files only)"]:::rerun
+    otherpy["Other fixture checks"]:::cached
+    site["Conformance website<br/>+ browser checks"]:::rerun
   end
 
-  docs["README.md and other docs"]:::neutral
-
-  core --> glm & kimi & others
   core --> coretests
+  core --> glm
+  core --> other
   glm --> glmtests
-  kimi --> kimitests
-  others --> othertests
-  glm & kimi & others --> registry
+  other --> othertests
+  glm --> registry
+  other --> registry
   glm --> glmparity
   glmfix --> glmparity
-  kimi --> kimiparity
-  kimifix --> kimiparity
-  others --> otherparity
+  other --> otherparity
   otherfix --> otherparity
   glmfix --> glmpy
-  kimifix & otherfix --> otherpy
-  glmfix & kimifix & otherfix --> site
-  site --> browser
+  otherfix --> otherpy
+  glmfix --> site
+  otherfix --> site
+
+  subgraph Legend["Legend"]
+    direction LR
+    L1["Changed in this push"]:::changed
+    L2["Reruns"]:::rerun
+    L3["Reused from cache"]:::cached
+    L4["No test reads it"]:::neutral
+    L1 ~~~ L2 ~~~ L3 ~~~ L4
+  end
+  Checks ~~~ Legend
 
   classDef changed fill:#f8d0d0,stroke:#c33,color:#000
   classDef rerun fill:#fde2b8,stroke:#c80,color:#000
