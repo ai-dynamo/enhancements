@@ -20,7 +20,7 @@
 
 **Pull Request**: [enhancements#105](https://github.com/ai-dynamo/enhancements/pull/105)
 
-**Implementation PR / Tracking Issue**: [DIS-3572](https://linear.app/nvidia/issue/DIS-3572), [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677), [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), [#704](https://github.com/ai-dynamo/frontend-crates/pull/704)
+**Implementation PR / Tracking Issue**: [DIS-3572](https://linear.app/nvidia/issue/DIS-3572), [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677), [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), [#704](https://github.com/ai-dynamo/frontend-crates/pull/704), [#710](https://github.com/ai-dynamo/frontend-crates/pull/710), [#711](https://github.com/ai-dynamo/frontend-crates/pull/711)
 
 # Summary
 
@@ -179,7 +179,7 @@ Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does 
 | 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Green, lands after #677 |
 | 3 | [frontend-crates#704](https://github.com/ai-dynamo/frontend-crates/pull/704): split v2 tests and conformance per parser family and make conformance reproducible from explicit inputs (no Bazel changes) | Draft, waiting for #677's longer conformance time limit |
 | 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
-| 5 | Conformance speedups that help every run: rebalance the slow browser shards and cache the 13-minute replay test | In progress |
+| 5 | Conformance speedups that help every run: [frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710) rebalances the slow conformance shards, and [frontend-crates#711](https://github.com/ai-dynamo/frontend-crates/pull/711) reuses validated inputs for the 13-minute replay test | Drafts in progress |
 
 ## Acceptance criteria
 
