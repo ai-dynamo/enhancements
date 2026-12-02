@@ -151,6 +151,9 @@ flowchart LR
 | -- | -- | -- | -- | -- | -- | -- | -- |
 | Docs only (`*.md`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | 0 | 0.0 min | 1.0-3.0 min |
 | One parser's code only (Nemotron) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150 | 1.0-2.0 min | 5.0-8.0 min |
+| One parser's code only (GLM) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150 | 1.0-2.0 min | 5.0-8.0 min |
+| One parser's code only (Kimi) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~200 | 1.5-2.5 min | 5.0-8.0 min |
+| One parser's code only (DeepSeek V4) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150 | 1.0-2.0 min | 5.0-8.0 min |
 | One parser's conformance YAML only (`families/nemotron_v3/`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~350 | 70.0-75.0 min | 13.0-16.0 min |
 | Both (this example) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~500 | 72.0-77.0 min | 13.0-16.0 min |
 | Shared parser code | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~1,700 | ~11.0 min | 10.0-14.0 min |
