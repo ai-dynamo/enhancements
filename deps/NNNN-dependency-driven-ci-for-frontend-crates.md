@@ -147,16 +147,16 @@ flowchart LR
   classDef neutral fill:#eeeeee,stroke:#999,color:#000
 ```
 
-| What a push changes | What reruns | Tests run (today -> Bazel) | Serial test time (today -> Bazel) | Whole CI run (today -> Bazel) |
-| -- | -- | -- | -- | -- |
-| Docs only (`*.md`) | Nothing | ~7,300 -> 0 | ~225.0 -> 0.0 min | 25.0-38.0 -> 1.0-3.0 min |
-| One parser's code only (Nemotron) | That parser's tests and parity check, plus the registry checks | ~7,300 -> ~150 | ~225.0 -> 1.0-2.0 min | 25.0-38.0 -> 5.0-8.0 min |
-| One parser's conformance YAML only (`families/nemotron_v3/`) | That parser's parity and fixture checks, plus the website and browser checks | ~7,300 -> ~350 | ~225.0 -> 70.0-75.0 min | 25.0-38.0 -> 13.0-16.0 min |
-| Both (this example) | The union of the two rows above, still only Nemotron's chain | ~7,300 -> ~500 | ~225.0 -> 72.0-77.0 min | 25.0-38.0 -> 13.0-16.0 min |
-| Shared parser code | Everything that uses it, which is correct | ~7,300 -> ~1,700 | ~225.0 -> ~11.0 min | 25.0-38.0 -> 10.0-14.0 min |
-| Nothing cached yet (cold start) | Everything | ~7,300 -> ~7,300 | ~225.0 -> ~225.0 min | 25.0-38.0 -> 25.0-30.0 min |
+| What a push changes | Today: tests run | Today: serial time | Today: parallel on CI | Proposed Bazel: tests run | Proposed Bazel: serial time | Proposed Bazel: parallel on CI | What reruns with Bazel |
+| -- | -- | -- | -- | -- | -- | -- | -- |
+| Docs only (`*.md`) | ~7,300 | ~225.0 min | 25.0-38.0 min | 0 | 0.0 min | 1.0-3.0 min | Nothing |
+| One parser's code only (Nemotron) | ~7,300 | ~225.0 min | 25.0-38.0 min | ~150 | 1.0-2.0 min | 5.0-8.0 min | That parser's tests and parity check, plus the registry checks |
+| One parser's conformance YAML only (`families/nemotron_v3/`) | ~7,300 | ~225.0 min | 25.0-38.0 min | ~350 | 70.0-75.0 min | 13.0-16.0 min | That parser's parity and fixture checks, plus the website and browser checks |
+| Both (this example) | ~7,300 | ~225.0 min | 25.0-38.0 min | ~500 | 72.0-77.0 min | 13.0-16.0 min | Only Nemotron's chain, the union of the two rows above |
+| Shared parser code | ~7,300 | ~225.0 min | 25.0-38.0 min | ~1,700 | ~11.0 min | 10.0-14.0 min | Everything that uses it, which is correct |
+| Nothing cached yet (cold start) | ~7,300 | ~225.0 min | 25.0-38.0 min | ~7,300 | ~225.0 min | 25.0-30.0 min | Everything |
 
-Serial test time adds up the time of every test as if they ran one after another; it is the compute a push costs, while the whole-run column is the wait. Today's numbers come from CI logs of a recent `main` run: the Cargo job ran 3,961 Rust tests with 44.3 min of serial test time (measured, summed per test), and the Python conformance jobs ran about 3,300 tests with about 3 hours of serial time (estimated from each shard's pytest wall time times its worker count). A YAML change stays expensive in serial time because the browser checks cover the whole website; splitting those per family is a later step.
+Serial test time adds up the time of every test as if they ran one after another; it is the compute a push costs. Parallel on CI is the wall-clock time you wait for the whole CI run, with jobs running side by side. Today's numbers come from CI logs of a recent `main` run: the Cargo job ran 3,961 Rust tests with 44.3 min of serial test time (measured, summed per test), and the Python conformance jobs ran about 3,300 tests with about 3 hours of serial time (estimated from each shard's pytest wall time times its worker count). A YAML change stays expensive in serial time because the browser checks cover the whole website; splitting those per family is a later step.
 
 Today every push pays the full run, because nothing is skipped; the range is runner speed, measured on recent `main` and PR runs, not counting time waiting for a runner. The Bazel estimates assume the end state of the rollout below: per-parser targets, conformance inputs declared in Bazel, the remaining Cargo-only checks moved into Bazel, and the slow browser shards rebalanced. A YAML change still rebuilds the conformance website (6.2 min measured) and reruns the browser checks that read it, which is why it costs more than a code change.
 
