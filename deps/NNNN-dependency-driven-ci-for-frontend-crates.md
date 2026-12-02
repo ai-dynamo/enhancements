@@ -79,7 +79,37 @@ Bazel keeps a map of what every test reads: source files, crates, and fixture fo
 
 One push fixes the Nemotron parser and updates a Nemotron conformance YAML file (`families/nemotron_v3/`). Only Nemotron's chain reruns: Nemotron's tests and parity check, Nemotron's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. GPT-OSS, GLM, Kimi, DeepSeek, and the 12 other parsers keep their cached results, and so do their tests and conformance. Docs like README.md aren't read by any test.
 
-**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; grey = no test reads it. Each check shows its estimated number of tests and time.
+**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; purple = runs on every push; blue = runs on main only, not on PRs; grey = no test reads it. Each check shows its estimated number of tests and time.
+
+![Dependency example: only Nemotron's chain reruns](NNNN_images/dependency-example.png)
+
+<details><summary>Mermaid source for the picture above</summary>
+
+```mermaid
+flowchart LR
+  L1["Changed in this push"]:::changed ~~~ L2["Reruns"]:::rerun ~~~ L3["Reused from cache, 0.0 min"]:::cached ~~~ L4["Runs on every push"]:::always ~~~ L5b["Runs on main only, not on PRs"]:::mainonly ~~~ L5["No test reads it"]:::neutral
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
+  classDef neutral fill:#eeeeee,stroke:#999,color:#000
+```
+
+```mermaid
+flowchart LR
+  subgraph Every["Runs on every push, even a docs-only change"]
+    direction LR
+    setup["Runner start, checkout with LFS,<br/>cache restore, Bazel startup<br/>~1.0-2.0 min"]:::always
+    prchecks["PR title + DCO sign-off checks<br/>~0.1 min"]:::always
+    rustfmt["Rust style: rustfmt + clippy<br/>only on changed crates<br/>~0.5-1.0 min if code changed, else cached"]:::rerun
+    hygiene["cargo-deny + cargo-machete<br/>only when Cargo files change, else cached"]:::cached
+    setup ~~~ prchecks ~~~ rustfmt ~~~ hygiene
+  end
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+```
 
 ```mermaid
 flowchart LR
@@ -131,21 +161,27 @@ flowchart LR
   otherfix --> otherpy
   nemofix & otherfix --> site
 
-  subgraph Legend["Legend"]
-    direction TB
-    L1["Changed in this push"]:::changed
-    L2["Reruns"]:::rerun
-    L3["Reused from cache, 0.0 min"]:::cached
-    L4["No test reads it"]:::neutral
-    L1 ~~~ L2 ~~~ L3 ~~~ L4
-  end
-  Checks ~~~ Legend
 
   classDef changed fill:#f8d0d0,stroke:#c33,color:#000
   classDef rerun fill:#fde2b8,stroke:#c80,color:#000
   classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
   classDef neutral fill:#eeeeee,stroke:#999,color:#000
 ```
+
+```mermaid
+flowchart LR
+  subgraph Pub["Runs on main only, after the checks pass (not on PRs)"]
+    direction LR
+    pages["Deploy the conformance website<br/>to GitHub Pages"]:::mainonly
+    release["Release changed crates to crates.io<br/>(Cargo + release-plz)"]:::mainonly
+    pages ~~~ release
+  end
+  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
+```
+
+</details>
 
 | What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel: tests run | Bazel: serial time | Bazel: parallel on CI |
 | -- | -- | -- | -- | -- | -- | -- | -- |
@@ -160,7 +196,7 @@ flowchart LR
 
 Serial test time adds up the time of every test as if they ran one after another; it is the compute a push costs. Parallel on CI is the wall-clock time you wait for the whole CI run, with jobs running side by side. Today's numbers come from CI logs of a recent `main` run: the Cargo job ran 3,961 Rust tests with 44.3 min of serial test time (measured, summed per test), and the Python conformance jobs ran about 3,300 tests with about 3 hours of serial time (estimated from each shard's pytest wall time times its worker count). A YAML change stays expensive in serial time because the browser checks cover the whole website; splitting those per family is a later step.
 
-Today every push pays the full run, because nothing is skipped; the range is runner speed, measured on recent `main` and PR runs, not counting time waiting for a runner. The Bazel estimates assume the end state of the rollout below: per-parser targets, conformance inputs declared in Bazel, the remaining Cargo-only checks moved into Bazel, and the slow browser shards rebalanced. A YAML change still rebuilds the conformance website (6.2 min measured) and reruns the browser checks that read it, which is why it costs more than a code change.
+Even a docs-only push takes 1.0-3.0 min: CI still starts a runner, checks out the repository with its LFS files, restores the cache, starts Bazel, and runs the PR title and DCO checks. Rust style checks (rustfmt and clippy) and Cargo hygiene checks (cargo-deny and cargo-machete) are cached per crate, so they rerun only when that crate's code or the Cargo files change. Publishing the conformance website and releasing crates run on `main` only. Today every push pays the full run, because nothing is skipped; the range is runner speed, measured on recent `main` and PR runs, not counting time waiting for a runner. The Bazel estimates assume the end state of the rollout below: per-parser targets, conformance inputs declared in Bazel, the remaining Cargo-only checks moved into Bazel, and the slow browser shards rebalanced. A YAML change still rebuilds the conformance website (6.2 min measured) and reruns the browser checks that read it, which is why it costs more than a code change.
 
 ## What doesn't change
 
