@@ -189,6 +189,42 @@ Serial test time adds up the time of every test as if they ran one after another
 
 Even a docs-only push takes 1.0-3.0 min: CI still starts a runner, checks out the repository with its LFS files, restores the cache, starts Bazel, and runs the PR title and DCO checks. Rust style checks (rustfmt and clippy) and Cargo hygiene checks (cargo-deny and cargo-machete) are cached per crate, so they rerun only when that crate's code or the Cargo files change. Publishing the conformance website and releasing crates run on `main` only. Today every push pays the full run, because nothing is skipped; the range is runner speed, measured on recent `main` and PR runs, not counting time waiting for a runner. The Bazel estimates assume the end state of the rollout below: per-parser targets, conformance inputs declared in Bazel, the remaining Cargo-only checks moved into Bazel, and the slow browser shards rebalanced. A YAML change still rebuilds the conformance website (6.2 min measured) and reruns the browser checks that read it, which is why it costs more than a code change.
 
+## What has to land, and how Bazel picks it up
+
+Bazel only knows what the build files tell it. This is the list of files, what each one does, and how Bazel reads them on a CI run.
+
+| File | What it does | Lands in |
+| -- | -- | -- |
+| `.bazelversion` | Pins the Bazel version. Bazelisk reads it and downloads that exact Bazel, checked against a SHA-256. | #677 |
+| `.bazelrc` | Shared flags, plus a `ci` config that turns on the rustfmt and clippy checks for every Rust target. | #677, #678 |
+| `MODULE.bazel` | Declares Bazel's own dependencies (rules_rust, rules_python) and points rules_rust's crate_universe at the existing `Cargo.toml` and `Cargo.lock`. | #677, #678 |
+| `MODULE.bazel.lock` | Generated record of the resolved external crates, so every machine resolves the same versions. Regenerated with `bazelisk build //... --lockfile_mode=update`. | #677 |
+| `BUILD.bazel` in each crate folder | Declares the targets: one library, one test target per parser family (`parsers/v2/tests/<family>/`), the registry tests, and the shared-core tests. Generated from `cargo metadata`, with a CI check that fails on drift. | #678, then the per-parser follow-up |
+| `ci/bazel/rust.bzl`, `ci/bazel/python.bzl` | Small macros the BUILD files call, so each crate is a few lines instead of a page. | #677, #678 |
+| `conformance/BUILD.bazel` | Declares each conformance family's inputs (`conformance/fixtures-unified-v2/families/<family>/`) and its checks, so Bazel knows what every conformance check reads. | Follow-up after #704 |
+| `ci/bazel/ci.sh` | What CI calls: `plan` installs Bazelisk and picks the cache key, `scope` asks Bazel which checks a push affects, `test` runs them. | #677, #678 |
+| `.github/workflows/ci.yml` | Runs `ci/bazel/ci.sh` in the `prepare` and `bazel-rust` jobs. This is the one workflow change; later tuning happens in `ci/bazel/ci.sh`. | #677 |
+
+The code reorganization that makes per-parser targets possible lands first, with no Bazel in it: #704 splits the v2 parser core into private modules, groups the v2 tests per family, and makes conformance read explicit inputs instead of calling git.
+
+How a CI run uses these files:
+
+1. **Pick Bazel.** Bazelisk reads `.bazelversion` and starts that Bazel.
+2. **Load the external crates.** Bazel reads `MODULE.bazel`. rules_rust's crate_universe reads `Cargo.toml` and `Cargo.lock` (checked against `MODULE.bazel.lock`) and makes every external crate available as `@crates//:<name>`. Adding or bumping a crate in Cargo is enough; nothing Bazel-specific is edited by hand.
+3. **Load the targets.** Bazel reads every `BUILD.bazel`. Each target lists its exact inputs: its source files, the targets it depends on, and any fixture folders. For example, the Kimi test target lists the shared core sources plus Kimi's own files:
+
+   ```python
+   rust_test(
+       name = "kimi_k2_test",
+       srcs = ["bazel_test.rs"] + _COMMON_PARSER_SOURCES + _KIMI_K2_SOURCES,
+       deps = _COMMON_PARSER_DEPS,
+   )
+   ```
+
+4. **Decide what this push affects.** `ci/bazel/ci.sh scope` lists the files the push changed and asks Bazel `rdeps(//..., <changed files>)`: which targets depend on them. If no conformance target is affected, the conformance jobs are skipped. If Bazel can't answer, everything runs.
+5. **Run, reusing the cache.** `bazel test //...` hashes each target's inputs. When the hash matches a passing result in the cache restored from `main`, Bazel reuses it without running the test. Only targets whose inputs changed rerun.
+6. **Save the cache on `main`.** Pushes to `main` save the updated cache, so the next PR starts warm.
+
 ## What doesn't change
 
 Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does releases, publishing, and local builds. External crates already come from Cargo through rules_rust's crate_universe; the links between our own crates will be generated from `cargo metadata`.
