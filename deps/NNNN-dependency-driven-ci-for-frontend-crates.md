@@ -81,9 +81,7 @@ One push fixes the Nemotron parser and updates a Nemotron conformance YAML file 
 
 **Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; purple = runs on every push; blue = runs on main only, not on PRs; grey = no test reads it. Each check shows its estimated number of tests and time.
 
-![Dependency example: only Nemotron's chain reruns](NNNN_images/dependency-example.png)
-
-<details><summary>Mermaid source for the picture above</summary>
+**Legend**
 
 ```mermaid
 flowchart LR
@@ -96,92 +94,85 @@ flowchart LR
   classDef neutral fill:#eeeeee,stroke:#999,color:#000
 ```
 
+**How CI runs a push**
+
 ```mermaid
 flowchart LR
-  subgraph Every["Runs on every push, even a docs-only change"]
-    direction LR
-    setup["Runner start, checkout with LFS,<br/>cache restore, Bazel startup<br/>~1.0-2.0 min"]:::always
-    prchecks["PR title + DCO sign-off checks<br/>~0.1 min"]:::always
-    rustfmt["Rust style: rustfmt + clippy<br/>only on changed crates<br/>~0.5-1.0 min if code changed, else cached"]:::rerun
-    hygiene["cargo-deny + cargo-machete<br/>only when Cargo files change, else cached"]:::cached
-    setup ~~~ prchecks ~~~ rustfmt ~~~ hygiene
-  end
+  push(["Push or PR update"]):::always
+  setup["Runner start, checkout with LFS,<br/>cache restore, Bazel startup<br/>~1.0-2.0 min"]:::always
+  prchecks["PR title + DCO sign-off checks<br/>~0.1 min"]:::always
+  scope["CI action: prepare<br/>ci/bazel/ci.sh scope asks Bazel<br/>which checks this push affects"]:::always
+  bazeljob["CI job: bazel-rust<br/>Rust tests, parity, rustfmt, clippy,<br/>cargo-deny, cargo-machete"]:::always
+  confjob["CI job: conformance<br/>Python fixture checks, website build,<br/>browser checks"]:::always
+  release["main only: release changed crates<br/>to crates.io (Cargo + release-plz)"]:::mainonly
+  pages["main only: deploy the conformance<br/>website to GitHub Pages"]:::mainonly
+
+  push --> setup
+  push --> prchecks
+  docs["Docs-only push (README.md, other *.md):<br/>no test reads them, so only the<br/>purple steps run, ~1.0-3.0 min"]:::neutral
+  push -.-> docs
+  setup --> scope
+  scope --> bazeljob
+  scope --> confjob
+  bazeljob --> release
+  confjob --> pages
+
   classDef always fill:#e6dcf5,stroke:#73c,color:#000
-  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
-  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef neutral fill:#eeeeee,stroke:#999,color:#000
+  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
 ```
+
+**What reruns: a Nemotron code fix plus a Nemotron YAML change**
 
 ```mermaid
 flowchart LR
   core["Shared parser core"]:::cached
+  nemo["Parser: Nemotron (edited)"]:::changed
+  gptoss["Parser: GPT-OSS"]:::cached
+  glm["Parser: GLM"]:::cached
+  kimi["Parser: Kimi"]:::cached
+  deepseek["Parser: DeepSeek"]:::cached
+  rest["Parsers: 12 others"]:::cached
+  nemofix["Data: Nemotron YAML (edited)"]:::changed
+  otherfix["Data: other parsers' YAML"]:::cached
 
-  subgraph Parsers["Parser code (17 parsers)"]
-    direction TB
-    nemo["Nemotron (edited)"]:::changed
-    gptoss["GPT-OSS"]:::cached
-    glm["GLM"]:::cached
-    kimi["Kimi"]:::cached
-    deepseek["DeepSeek"]:::cached
-    rest["12 other parsers"]:::cached
-  end
-
-  subgraph Data["Data and docs"]
-    direction TB
-    nemofix["Nemotron YAML (edited)"]:::changed
-    otherfix["Other parsers' YAML"]:::cached
-    docs["README.md, other docs"]:::neutral
-  end
-
-  subgraph Checks["Tests and conformance checks (estimated tests and minutes, warm cache)"]
+  subgraph BazelJob["bazel-rust job"]
     direction TB
     coretests["Shared core tests<br/>~300 tests, cached"]:::cached
-    nemocheck["Nemotron tests + parity<br/>~100 tests, ~1.0 min"]:::rerun
+    nemocheck["Nemotron tests + parity + clippy<br/>~100 tests, ~1.0 min"]:::rerun
     gptosscheck["GPT-OSS tests + parity<br/>~100 tests, cached"]:::cached
     glmcheck["GLM tests + parity<br/>~100 tests, cached"]:::cached
     kimicheck["Kimi tests + parity<br/>~100 tests, cached"]:::cached
     deepseekcheck["DeepSeek tests + parity<br/>~100 tests, cached"]:::cached
     restcheck["Other parsers' tests + parity<br/>~1,000 tests, cached"]:::cached
     registry["Registry checks (cover every parser)<br/>~50 tests, ~1.0 min"]:::rerun
+  end
+
+  subgraph ConfJob["conformance jobs"]
+    direction TB
     nemopy["Nemotron fixture checks<br/>~100 tests, ~1.0 min"]:::rerun
     otherpy["Other fixture checks<br/>~2,900 tests, cached"]:::cached
-    site["Conformance website + browser checks<br/>~250 tests, ~6.2 min build + ~6.0-8.0 min"]:::rerun
+    site["Website build + browser checks<br/>~250 tests, ~6.2 + ~6.0-8.0 min"]:::rerun
   end
 
   core --> coretests
-  core --> Parsers
-  Parsers --> registry
+  core --> nemo & gptoss & glm & kimi & deepseek & rest
   nemo --> nemocheck
   gptoss --> gptosscheck
   glm --> glmcheck
   kimi --> kimicheck
   deepseek --> deepseekcheck
   rest --> restcheck
+  nemo & gptoss & glm & kimi & deepseek & rest --> registry
   nemofix --> nemocheck
   nemofix --> nemopy
   otherfix --> otherpy
   nemofix & otherfix --> site
 
-
   classDef changed fill:#f8d0d0,stroke:#c33,color:#000
   classDef rerun fill:#fde2b8,stroke:#c80,color:#000
   classDef cached fill:#d4f0d4,stroke:#393,color:#000
-  classDef always fill:#e6dcf5,stroke:#73c,color:#000
-  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
-  classDef neutral fill:#eeeeee,stroke:#999,color:#000
 ```
-
-```mermaid
-flowchart LR
-  subgraph Pub["Runs on main only, after the checks pass (not on PRs)"]
-    direction LR
-    pages["Deploy the conformance website<br/>to GitHub Pages"]:::mainonly
-    release["Release changed crates to crates.io<br/>(Cargo + release-plz)"]:::mainonly
-    pages ~~~ release
-  end
-  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
-```
-
-</details>
 
 | What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel: tests run | Bazel: serial time | Bazel: parallel on CI |
 | -- | -- | -- | -- | -- | -- | -- | -- |
