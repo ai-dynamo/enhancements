@@ -79,7 +79,7 @@ Bazel keeps a map of what every test reads: source files, crates, and fixture fo
 
 One push fixes the Nemotron parser and updates a Nemotron conformance YAML file (`families/nemotron_v3/`). Only Nemotron's chain reruns: Nemotron's tests and parity check, Nemotron's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. GPT-OSS, GLM, Kimi, DeepSeek, and the 12 other parsers keep their cached results, and so do their tests and conformance. Docs like README.md aren't read by any test.
 
-**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; grey = no test reads it.
+**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; grey = no test reads it. Each check shows its estimated number of tests and time.
 
 ```mermaid
 flowchart LR
@@ -102,19 +102,19 @@ flowchart LR
     docs["README.md, other docs"]:::neutral
   end
 
-  subgraph Checks["Tests and conformance checks (estimated minutes, warm cache)"]
+  subgraph Checks["Tests and conformance checks (estimated tests and minutes, warm cache)"]
     direction TB
-    coretests["Shared core tests<br/>0.0 min, cached"]:::cached
-    nemocheck["Nemotron tests + parity<br/>~1.0 min"]:::rerun
-    gptosscheck["GPT-OSS tests + parity<br/>0.0 min, cached"]:::cached
-    glmcheck["GLM tests + parity<br/>0.0 min, cached"]:::cached
-    kimicheck["Kimi tests + parity<br/>0.0 min, cached"]:::cached
-    deepseekcheck["DeepSeek tests + parity<br/>0.0 min, cached"]:::cached
-    restcheck["Other parsers' tests + parity<br/>0.0 min, cached"]:::cached
-    registry["Registry checks (cover every parser)<br/>~1.0 min"]:::rerun
-    nemopy["Nemotron fixture checks<br/>~1.0 min"]:::rerun
-    otherpy["Other fixture checks<br/>0.0 min, cached"]:::cached
-    site["Conformance website + browser checks<br/>~6.2 min build + ~6.0-8.0 min browser"]:::rerun
+    coretests["Shared core tests<br/>~300 tests, cached"]:::cached
+    nemocheck["Nemotron tests + parity<br/>~100 tests, ~1.0 min"]:::rerun
+    gptosscheck["GPT-OSS tests + parity<br/>~100 tests, cached"]:::cached
+    glmcheck["GLM tests + parity<br/>~100 tests, cached"]:::cached
+    kimicheck["Kimi tests + parity<br/>~100 tests, cached"]:::cached
+    deepseekcheck["DeepSeek tests + parity<br/>~100 tests, cached"]:::cached
+    restcheck["Other parsers' tests + parity<br/>~1,000 tests, cached"]:::cached
+    registry["Registry checks (cover every parser)<br/>~50 tests, ~1.0 min"]:::rerun
+    nemopy["Nemotron fixture checks<br/>~100 tests, ~1.0 min"]:::rerun
+    otherpy["Other fixture checks<br/>~2,900 tests, cached"]:::cached
+    site["Conformance website + browser checks<br/>~250 tests, ~6.2 min build + ~6.0-8.0 min"]:::rerun
   end
 
   core --> coretests
@@ -135,7 +135,7 @@ flowchart LR
     direction TB
     L1["Changed in this push"]:::changed
     L2["Reruns"]:::rerun
-    L3["Reused from cache"]:::cached
+    L3["Reused from cache, 0.0 min"]:::cached
     L4["No test reads it"]:::neutral
     L1 ~~~ L2 ~~~ L3 ~~~ L4
   end
