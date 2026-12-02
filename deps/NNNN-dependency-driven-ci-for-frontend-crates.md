@@ -79,6 +79,8 @@ Bazel keeps a map of what every test reads: source files, crates, and fixture fo
 
 One push fixes `glm47.rs` and updates a GLM conformance YAML file. Only GLM's chain reruns: GLM's tests, GLM's parity check, GLM's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. Kimi, the 15 other parsers, their tests, and their conformance are reused. Docs like README.md aren't read by any test.
 
+**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; grey = no test reads it.
+
 ```mermaid
 flowchart TB
   subgraph Inputs["Inputs: code and data"]
