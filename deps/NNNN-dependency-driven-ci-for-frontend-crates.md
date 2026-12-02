@@ -1,5 +1,7 @@
 # Dependency-driven CI for frontend-crates with Bazel
 
+**Linear issue:** [DIS-3572](https://linear.app/nvidia/issue/DIS-3572/use-bazel-dependencies-to-select-frontend-crates-ci-builds-and-tests). Its description mirrors this document; edit this DEP first, then copy it there.
+
 **Status**: Draft
 
 **Authors**: [Keiven Chang](https://github.com/keivenchang)
