@@ -75,55 +75,64 @@ After the first workflow change, tuning which jobs run **SHOULD** happen in repo
 
 Bazel keeps a map of what every test reads: source files, crates, and fixture folders. When a push lands, Bazel follows the arrows from the changed files. Everything the arrows reach reruns; everything else is reused from the cache. Splitting the code, tests, and conformance per parser family makes those chains short.
 
-## Example: a GLM parser fix plus a GLM conformance YAML change
+## Example: a Nemotron parser fix plus a Nemotron conformance YAML change
 
-One push fixes `glm47.rs` and updates a GLM conformance YAML file. Only GLM's chain reruns: GLM's tests, GLM's parity check, GLM's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. Kimi, the 15 other parsers, their tests, and their conformance are reused. Docs like README.md aren't read by any test.
+One push fixes the Nemotron parser and updates a Nemotron conformance YAML file (`families/nemotron_v3/`). Only Nemotron's chain reruns: Nemotron's tests and parity check, Nemotron's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. GPT-OSS, GLM, Kimi, DeepSeek, and the 12 other parsers keep their cached results, and so do their tests and conformance. Docs like README.md aren't read by any test.
 
 **Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; grey = no test reads it.
 
 ```mermaid
-flowchart TB
-  subgraph Inputs["Inputs: code and data"]
-    direction LR
-    core["Shared parser core"]:::cached
-    glm["GLM parser<br/>glm47.rs (edited)"]:::changed
-    other["16 other parsers"]:::cached
-    glmfix["GLM conformance YAML<br/>families/glm47/ (edited)"]:::changed
-    otherfix["Other families' YAML<br/>30 folders"]:::cached
+flowchart LR
+  core["Shared parser core"]:::cached
+
+  subgraph Parsers["Parser code (17 parsers)"]
+    direction TB
+    nemo["Nemotron (edited)"]:::changed
+    gptoss["GPT-OSS"]:::cached
+    glm["GLM"]:::cached
+    kimi["Kimi"]:::cached
+    deepseek["DeepSeek"]:::cached
+    rest["12 other parsers"]:::cached
+  end
+
+  subgraph Data["Data and docs"]
+    direction TB
+    nemofix["Nemotron YAML (edited)"]:::changed
+    otherfix["Other parsers' YAML"]:::cached
     docs["README.md, other docs"]:::neutral
   end
 
   subgraph Checks["Tests and conformance checks"]
-    direction LR
+    direction TB
     coretests["Shared core tests"]:::cached
-    glmtests["GLM tests"]:::rerun
-    othertests["Other parsers' tests"]:::cached
-    registry["Registry checks<br/>(cover every parser)"]:::rerun
-    glmparity["GLM parity<br/>runs GLM on its GOLDEN cases"]:::rerun
-    otherparity["Other parsers' parity"]:::cached
-    glmpy["GLM fixture checks<br/>(Python, files only)"]:::rerun
+    nemocheck["Nemotron tests + parity"]:::rerun
+    gptosscheck["GPT-OSS tests + parity"]:::cached
+    glmcheck["GLM tests + parity"]:::cached
+    kimicheck["Kimi tests + parity"]:::cached
+    deepseekcheck["DeepSeek tests + parity"]:::cached
+    restcheck["Other parsers' tests + parity"]:::cached
+    registry["Registry checks (cover every parser)"]:::rerun
+    nemopy["Nemotron fixture checks"]:::rerun
     otherpy["Other fixture checks"]:::cached
-    site["Conformance website<br/>+ browser checks"]:::rerun
+    site["Conformance website + browser checks"]:::rerun
   end
 
   core --> coretests
-  core --> glm
-  core --> other
-  glm --> glmtests
-  other --> othertests
-  glm --> registry
-  other --> registry
-  glm --> glmparity
-  glmfix --> glmparity
-  other --> otherparity
-  otherfix --> otherparity
-  glmfix --> glmpy
+  core --> Parsers
+  Parsers --> registry
+  nemo --> nemocheck
+  gptoss --> gptosscheck
+  glm --> glmcheck
+  kimi --> kimicheck
+  deepseek --> deepseekcheck
+  rest --> restcheck
+  nemofix --> nemocheck
+  nemofix --> nemopy
   otherfix --> otherpy
-  glmfix --> site
-  otherfix --> site
+  nemofix & otherfix --> site
 
   subgraph Legend["Legend"]
-    direction LR
+    direction TB
     L1["Changed in this push"]:::changed
     L2["Reruns"]:::rerun
     L3["Reused from cache"]:::cached
@@ -140,9 +149,9 @@ flowchart TB
 
 | What a push changes | What reruns |
 | -- | -- |
-| One parser's code only (`glm47.rs`) | That parser's tests and parity check, plus the registry checks. Its fixture checks and the website are reused. |
-| One parser's conformance YAML only (`families/glm47/*.yaml`) | That parser's parity check and fixture checks, plus the website and browser checks. All Rust parser tests are reused. |
-| Both (this example) | The union of the two rows above, still only GLM's chain |
+| One parser's code only (Nemotron) | That parser's tests and parity check, plus the registry checks. Its fixture checks and the website are reused. |
+| One parser's conformance YAML only (`families/nemotron_v3/`) | That parser's parity check and fixture checks, plus the website and browser checks. All Rust parser tests are reused. |
+| Both (this example) | The union of the two rows above, still only Nemotron's chain |
 | Shared parser code | Everything that uses it, which is correct |
 | Docs only (`*.md`) | Nothing |
 
