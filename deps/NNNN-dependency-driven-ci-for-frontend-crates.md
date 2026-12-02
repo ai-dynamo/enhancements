@@ -166,13 +166,24 @@ Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does 
 * With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
 * Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family split below fixes that.
 
-## Rollout
+## Rollout and status
 
-1. [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `ci/bazel/ci.sh scope` hook so later changes are script-only.
-2. [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel.
-3. [frontend-crates#704](https://github.com/ai-dynamo/frontend-crates/pull/704): split v2 tests and conformance per parser family and make conformance reproducible from explicit inputs (no Bazel changes).
-4. Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects.
-5. Conformance speedups that help every run: rebalance the slow browser shards and cache the 13-minute replay test.
+| Step | What | Status |
+| -- | -- | -- |
+| 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `ci/bazel/ci.sh scope` hook so later changes are script-only | Green, waiting for approval |
+| 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Green, lands after #677 |
+| 3 | [frontend-crates#704](https://github.com/ai-dynamo/frontend-crates/pull/704): split v2 tests and conformance per parser family and make conformance reproducible from explicit inputs (no Bazel changes) | Draft, waiting for #677's longer conformance time limit |
+| 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
+| 5 | Conformance speedups that help every run: rebalance the slow browser shards and cache the 13-minute replay test | In progress |
+
+## Acceptance criteria
+
+- [ ] Pin Bazel and `rules_rust` through Bzlmod, use Bazelisk on GitHub-hosted Ubuntu and Fastchecker, and pin the workspace Rust toolchain. Verify sandbox admission on both. Import dependencies from Cargo and validate the dependency pin update workflow.
+- [ ] Declare normal, dev, and build dependencies and fixture runfiles. Preserve nextest-equivalent coverage, doctests, ignored XGrammar runs, package checks, protocol schema and recovery feature modes, PyO3 import ABI, and multimodal all-features coverage across the applicable CI targets. Cargo-specific packaging and [crates.io](http://crates.io) release continue through Cargo.
+- [ ] Declare separate authored, native v2, latest v1, peer and historical input groups. Move checkout-relative discovery to declared runfiles and action outputs. The current Rust materializer selects both native v2 and latest vLLM Rust for shared consumers, so give the native replay its own narrow input set. Pass release provenance explicitly and keep per-SHA stamping downstream of reusable generation.
+- [ ] Shadow the selector on exact historical PR diffs and live mirror runs. Verify an isolated multimodal edit selects multimodal checks, a root README edit selects only any declared docs checks, peer or historical YAML selects report checks, current native v2 YAML selects strict replay and report checks, and shared structural grammar selects dependent parser tests. Include additions, deletions, moves, build definitions, toolchain or lock changes, and a missing or ambiguous baseline. Use exhaustive validation when selection cannot be established.
+- [ ] Prove coverage by comparing executed test IDs, feature modes, capture receipts, and reader-visible publication output against the existing gate. Preserve full-history qualification on the initial cutover. Check every selected result and required receipt in a stable required check. Keep an explicit full-suite fallback.
+- [ ] Replace frontend-crates#670's path rule only after parity and savings are demonstrated. Preserve mirror authorization, source SHA binding, artifact retention/recovery, release preview rules, deployment controls, and cleanup isolation. Verify Bazel-only metadata changes do not initiate crate version bumps.
 
 # Alternate Solutions
 
