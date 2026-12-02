@@ -102,19 +102,19 @@ flowchart LR
     docs["README.md, other docs"]:::neutral
   end
 
-  subgraph Checks["Tests and conformance checks"]
+  subgraph Checks["Tests and conformance checks (estimated minutes, warm cache)"]
     direction TB
-    coretests["Shared core tests"]:::cached
-    nemocheck["Nemotron tests + parity"]:::rerun
-    gptosscheck["GPT-OSS tests + parity"]:::cached
-    glmcheck["GLM tests + parity"]:::cached
-    kimicheck["Kimi tests + parity"]:::cached
-    deepseekcheck["DeepSeek tests + parity"]:::cached
-    restcheck["Other parsers' tests + parity"]:::cached
-    registry["Registry checks (cover every parser)"]:::rerun
-    nemopy["Nemotron fixture checks"]:::rerun
-    otherpy["Other fixture checks"]:::cached
-    site["Conformance website + browser checks"]:::rerun
+    coretests["Shared core tests<br/>0.0 min, cached"]:::cached
+    nemocheck["Nemotron tests + parity<br/>~1.0 min"]:::rerun
+    gptosscheck["GPT-OSS tests + parity<br/>0.0 min, cached"]:::cached
+    glmcheck["GLM tests + parity<br/>0.0 min, cached"]:::cached
+    kimicheck["Kimi tests + parity<br/>0.0 min, cached"]:::cached
+    deepseekcheck["DeepSeek tests + parity<br/>0.0 min, cached"]:::cached
+    restcheck["Other parsers' tests + parity<br/>0.0 min, cached"]:::cached
+    registry["Registry checks (cover every parser)<br/>~1.0 min"]:::rerun
+    nemopy["Nemotron fixture checks<br/>~1.0 min"]:::rerun
+    otherpy["Other fixture checks<br/>0.0 min, cached"]:::cached
+    site["Conformance website + browser checks<br/>~6.2 min build + ~6.0-8.0 min browser"]:::rerun
   end
 
   core --> coretests
@@ -147,13 +147,16 @@ flowchart LR
   classDef neutral fill:#eeeeee,stroke:#999,color:#000
 ```
 
-| What a push changes | What reruns |
-| -- | -- |
-| One parser's code only (Nemotron) | That parser's tests and parity check, plus the registry checks. Its fixture checks and the website are reused. |
-| One parser's conformance YAML only (`families/nemotron_v3/`) | That parser's parity check and fixture checks, plus the website and browser checks. All Rust parser tests are reused. |
-| Both (this example) | The union of the two rows above, still only Nemotron's chain |
-| Shared parser code | Everything that uses it, which is correct |
-| Docs only (`*.md`) | Nothing |
+| What a push changes | What reruns | Whole CI run today (measured) | With Bazel (estimate, warm cache) |
+| -- | -- | -- | -- |
+| Docs only (`*.md`) | Nothing | 25.0-38.0 min | 1.0-3.0 min |
+| One parser's code only (Nemotron) | That parser's tests and parity check, plus the registry checks | 25.0-38.0 min | 5.0-8.0 min |
+| One parser's conformance YAML only (`families/nemotron_v3/`) | That parser's parity and fixture checks, plus the website and browser checks | 25.0-38.0 min | 13.0-16.0 min |
+| Both (this example) | The union of the two rows above, still only Nemotron's chain | 25.0-38.0 min | 13.0-16.0 min |
+| Shared parser code | Everything that uses it, which is correct | 25.0-38.0 min | 10.0-14.0 min |
+| Nothing cached yet (cold start) | Everything | 25.0-38.0 min | 25.0-30.0 min |
+
+Today every push pays the full run, because nothing is skipped; the range is runner speed, measured on recent `main` and PR runs, not counting time waiting for a runner. The Bazel estimates assume the end state of the rollout below: per-parser targets, conformance inputs declared in Bazel, the remaining Cargo-only checks moved into Bazel, and the slow browser shards rebalanced. A YAML change still rebuilds the conformance website (6.2 min measured) and reruns the browser checks that read it, which is why it costs more than a code change.
 
 ## What doesn't change
 
