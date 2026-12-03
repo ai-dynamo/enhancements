@@ -53,17 +53,21 @@ The usual workaround is hand-written path rules ("if only Markdown changed, skip
 
 A test result **MUST** be reused only when every declared input is byte-for-byte identical to a run that passed. Any change to an input **MUST** rerun the test.
 
+Tests **MUST** run in Bazel's sandbox with no network, a private `/tmp`, and no absolute paths into the source tree, so a read of an undeclared file fails instead of passing on a stale input. A scheduled run on `main` **MUST** execute every test at least once a day with no cached results (`--nocache_test_results`), so an undeclared input can't hide behind a cached pass.
+
 ### REQ 2 Cargo Stays the Source of Truth
 
-`Cargo.toml` and `Cargo.lock` **MUST** remain the only files people edit for dependencies. Bazel's crate links **MUST** be generated from Cargo, and CI **MUST** fail if they drift.
+`Cargo.toml` and `Cargo.lock` **MUST** remain the only files people edit for dependencies. Bazel's crate links **MUST** be generated from Cargo, and CI **MUST** fail if they drift. `MODULE.bazel.lock` **MUST** stay in sync with `Cargo.lock`: the release job regenerates it before it commits a version bump, and Bazel CI **MUST** fail with the fix command when a PR leaves it stale.
+
+The Bazel files people edit by hand are listed here. For now that is the per-family source lists (one file, `parsers/v2/families.bzl`, guarded by a test that fails when a `parsers/v2` source file is in no list) and per-test settings such as time limits. The goal is to generate the family lists from the parser registry ([frontend-crates#663](https://github.com/ai-dynamo/frontend-crates/pull/663)) once each parser declares the modules it owns.
 
 ### REQ 3 Fail Safe
 
-If the graph can't answer which checks a change affects (query error, unknown file, missing baseline), CI **MUST** run everything. Pushes to `main` **MUST** always run everything.
+If the graph can't answer which checks a change affects (query error, unknown file, missing baseline), CI **MUST** run everything. Pushes to `main` **MUST** select every target; they may reuse cached passes under REQ 1, and the daily no-cache run from REQ 1 is what executes every test.
 
 ### REQ 4 Same Coverage
 
-The set of tests and checks **MUST** be the same as today when nothing is cached. The accounting that proves every required check ran **MUST** accept "passed with identical inputs" as a result.
+The set of tests and checks **MUST** be the same as today when nothing is cached. The accounting that proves every required check ran **MUST** accept "passed with identical inputs" as a result. Because consumers build with Cargo, the daily run on `main` **MUST** also run the full Cargo `nextest` suite with the workspace features, so the Bazel and Cargo test runs can't quietly diverge.
 
 ### REQ 5 Minimal Workflow Changes
 
@@ -198,19 +202,19 @@ Bazel only knows what the build files tell it. This is the list of files, what e
 | `.bazelversion` | Pins the Bazel version. Bazelisk reads it and downloads that exact Bazel, checked against a SHA-256. | #677 |
 | `.bazelrc` | Shared flags, plus a `ci` config that turns on the rustfmt and clippy checks for every Rust target. | #677, #678 |
 | `MODULE.bazel` | Declares Bazel's own dependencies (rules_rust, rules_python) and points rules_rust's crate_universe at the existing `Cargo.toml` and `Cargo.lock`. | #677, #678 |
-| `MODULE.bazel.lock` | Generated record of the resolved external crates, so every machine resolves the same versions. Regenerated with `bazelisk build //... --lockfile_mode=update`. | #677 |
-| `BUILD.bazel` in each crate folder | Declares the targets: one library, one test target per parser family (`parsers/v2/tests/<family>/`), the registry tests, and the shared-core tests. Generated from `cargo metadata`, with a CI check that fails on drift. | #678, then the per-parser follow-up |
+| `MODULE.bazel.lock` | Generated record of the resolved external crates, so every machine resolves the same versions. The release job regenerates it with `bazel mod deps --lockfile_mode=update` before committing a version bump, and Bazel CI fails with that command when it's stale. | #677 |
+| `BUILD.bazel` in each crate folder | Declares the targets: one library, one test target per parser family (`parsers/v2/tests/<family>/`), the registry tests, and the shared-core tests. Crate links are generated from `cargo metadata`, with a CI check that fails on drift. The per-family source lists are hand-kept for now in `parsers/v2/families.bzl`, with a test that fails when a file is in no list. | #678, then the per-parser follow-up |
 | `ci/bazel/rust.bzl`, `ci/bazel/python.bzl` | Small macros the BUILD files call, so each crate is a few lines instead of a page. | #677, #678 |
 | `conformance/BUILD.bazel` | Declares each conformance family's inputs (`conformance/fixtures-unified-v2/families/<family>/`) and its checks, so Bazel knows what every conformance check reads. | Follow-up after #704 |
 | `ci/bazel/ci.sh` | What CI calls: `plan` installs Bazelisk and picks the cache key, `scope` asks Bazel which checks a push affects, `test` runs them. | #677, #678 |
-| `.github/workflows/ci.yml` | Runs `ci/bazel/ci.sh` in the `prepare` and `bazel-rust` jobs. This is the one workflow change; later tuning happens in `ci/bazel/ci.sh`. | #677 |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Runs `ci/bazel/ci.sh` in the `prepare` and `bazel-rust` jobs, adds the daily no-cache run on `main`, and syncs `MODULE.bazel.lock` in the release job. This is the one workflow change; later tuning happens in `ci/bazel/ci.sh`. | #677 |
 
 The code reorganization that makes per-parser targets possible lands first, with no Bazel in it: #704 splits the v2 parser core into private modules, groups the v2 tests per family, and makes conformance read explicit inputs instead of calling git.
 
 How a CI run uses these files:
 
 1. **Pick Bazel.** Bazelisk reads `.bazelversion` and starts that Bazel.
-2. **Load the external crates.** Bazel reads `MODULE.bazel`. rules_rust's crate_universe reads `Cargo.toml` and `Cargo.lock` (checked against `MODULE.bazel.lock`) and makes every external crate available as `@crates//:<name>`. Adding or bumping a crate in Cargo is enough; nothing Bazel-specific is edited by hand.
+2. **Load the external crates.** Bazel reads `MODULE.bazel`. rules_rust's crate_universe reads `Cargo.toml` and `Cargo.lock` (checked against `MODULE.bazel.lock`) and makes every external crate available as `@crates//:<name>`. Adding or bumping a crate in Cargo is enough; no Bazel file is edited by hand for dependencies.
 3. **Load the targets.** Bazel reads every `BUILD.bazel`. Each target lists its exact inputs: its source files, the targets it depends on, and any fixture folders. For example, the Kimi test target lists the shared core sources plus Kimi's own files:
 
    ```python
@@ -229,12 +233,16 @@ How a CI run uses these files:
 
 Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does releases, publishing, and local builds. External crates already come from Cargo through rules_rust's crate_universe; the links between our own crates will be generated from `cargo metadata`.
 
+How common each row is: in the last 200 commits on `main`, 70 were release-plz commits (64 patch bumps, 6 minor, 0 major) that touch only `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`. Of the other 126, 55 were `fix:` commits, and 41 of those changed source in one crate or less. The shared parser core changed more often than any single family during that period because it was being extracted; most upcoming work is per parser.
+
 ## Results so far (measured on CI)
 
 * README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
 * A warm-cache Bazel run reran 7 of 112 tests in 5.0 min.
 * With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
 * Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family split below fixes that.
+* Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets in 7.2 min; with version strings and changelogs dropped from test inputs in #678 it reran 9 of 119 in 4.6 min.
+* A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
 
 ## Rollout and status
 
@@ -269,7 +277,7 @@ Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does 
 
 **Pros:** No new build system; cuts wall clock when runners are free.
 
-**Cons:** Still runs every test on every push; costs more runner time; doesn't help when runners are busy.
+**Cons:** Still runs every test on every push and costs more runner time. Busy runners hurt this the same as any build system; Bazel's gain is skipping tests whose inputs didn't change, with no hand-written skip rules. Conformance shard rebalancing ([frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710)) is this kind of speedup and works alongside Bazel.
 
 **Reason Rejected:** Doesn't reduce work, only spreads it.
 
@@ -280,3 +288,47 @@ Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does 
 **Cons:** Crate-level only; doesn't track fixtures, data files, or `include_str!` inputs; no memory of earlier passes across branches.
 
 **Reason Rejected:** Too coarse and can miss test inputs.
+
+## Alt 4 Cargo-only speedups combined
+
+A docs-only path filter, parallel lint and test jobs, `cargo nextest run --partition` across runners, sccache on the Actions cache, and a prebuilt CI image.
+
+**Pros:** No new build system; each piece is well known.
+
+**Cons:** Still runs every affected crate's full test suite; partitioning adds runners and setup cost per push; the docs-only filter is the only part that skips work.
+
+**Reason Rejected:** Cuts wall clock, not work. Pieces of it (the docs-only filter, sccache) can still be used next to Bazel.
+
+## Alt 5 Crate split plus dep-info test selection
+
+Split `parsers/v2` into a core crate and one crate per family, and select affected test binaries from `cargo metadata` and rustc dep-info.
+
+**Pros:** Cargo stays the only build system; family granularity matches what ships.
+
+**Cons:** A large public crate restructure for consumers; selection logic and result caching across runs still have to be built and maintained by hand.
+
+**Reason Rejected:** The crate split is worth considering on its own merits, and Bazel would follow it one-to-one. Building our own selection and cache on top of Cargo is the part Bazel already does.
+
+## Alt 6 Tiered CI
+
+Run the fast affected checks per push, and the full suite in a merge queue or on `main`.
+
+**Pros:** Doesn't depend on cached results being correct for safety.
+
+**Cons:** Still needs a way to pick the affected checks per push.
+
+**Reason Rejected:** Not rejected: this proposal is a tiered design. Bazel picks the affected checks per push, and the daily no-cache Bazel and Cargo run on `main` is the full tier.
+
+## Alt 7 Coverage-based test selection
+
+Build a per-test coverage map (for example from `cargo llvm-cov`) and run only tests that covered the changed files.
+
+**Pros:** Works inside one crate.
+
+**Cons:** The map goes stale and needs periodic rebuilds; it misses data files and `include_str!` inputs; coverage runs are slow.
+
+**Reason Rejected:** Less precise than declared inputs and harder to trust.
+
+## Other graph-based build tools
+
+Buck2 with reindeer and Nix with crane can also cache per crate from Cargo metadata. Bazel was picked because rules_rust and crate_universe are widely used, and Bazel's sandbox enforces declared inputs. We haven't measured the other two on this repository.
