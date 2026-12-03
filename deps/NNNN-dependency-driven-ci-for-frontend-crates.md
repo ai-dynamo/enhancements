@@ -241,7 +241,7 @@ How common each row is: in the last 200 commits on `main`, 70 were release-plz c
 * A warm-cache Bazel run reran 7 of 112 tests in 5.0 min.
 * With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
 * Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family split below fixes that.
-* Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets in 7.2 min; with version strings and changelogs dropped from test inputs in #678 it reran 9 of 119 in 4.6 min.
+* Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
 * A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
 
 ## Rollout and status
