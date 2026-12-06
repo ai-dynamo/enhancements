@@ -384,8 +384,6 @@ CI is much slower than it was. The median wall-clock time of a PR CI run in fron
 
 ![Weekly median and p90 CI build time](NNNN_images/ci_build_time_weekly.png)
 
-![Runs per week by kind](NNNN_images/ci_runs_per_week.png)
-
 Monthly, in minutes. "PR" = new PR plus push to existing PR. Counts are all runs of that kind. May starts 05-13 and December covers only 12-01 to 12-05.
 
 | Month | New PR runs | Existing-PR pushes | Main pushes | Reruns | PR timed runs | PR median | PR p90 | New PR median | Existing-PR median | Main median | Median job-minutes per run | Failed runs |
@@ -405,9 +403,7 @@ Queue time is small. The median of per-run average job queue delay is 0.0 to 0.1
 
 ## Pull requests opened and merged per week
 
-![PRs opened and merged per week](NNNN_images/prs_per_week.png)
-
-* Each bar is the PRs opened that week, colored by what happened to them later: merged (green), closed without merging (red), or still open (gray). The line is the PRs merged that week, no matter when they were opened.
+* In graph 3 at the top, each bar is the PRs opened that week, colored by what happened to them later: merged (green), closed without merging (red), or still open (gray). The line is the PRs merged that week, no matter when they were opened.
 * Of all 629 PRs, 470 merged (75%), 85 were closed without merging (14%), and 74 are still open (12%). Of the PRs that are finished, 85% merged.
 * PR volume roughly doubled in late September. Before then, 1 to 24 PRs were opened a week and 0 to 20 merged. Since the week of 2026-09-21, 25 to 57 were opened a week and 16 to 38 merged.
 * More PRs, each pushed several times, means more CI runs. That is on top of each run getting slower (see Results).
