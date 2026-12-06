@@ -24,15 +24,24 @@
 
 # Summary
 
-Today every push to frontend-crates reruns every test. This proposal uses Bazel's dependency graph so a push reruns only the tests and conformance checks that read something it changed, and reuses the cached results of everything else. Cargo stays the source of truth for dependencies, releases, and local builds; Bazel only decides what CI needs to run.
+frontend-crates CI got about 5 times slower since June, and every push pays for it. This DEP makes CI rerun only the tests a push actually affects, using Bazel's dependency graph. Everything else comes back from a cache, already known to pass.
+
+![CI time, CI runs, and PRs per week](NNNN_images/ci_summary_3up.png)
+
+* **The problem:** a typical CI run went from about 5 minutes in June to about 28 in early December. Most runs are re-pushes to an open PR (1,974 of 2,546 PR runs), and each one reruns everything.
+* **Early results:** with [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) and [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), a full CI run took 19.2 minutes instead of 29.4, before Bazel had any cache. A README-only push reran 0 tests. A release-plz version bump reruns 2 of 119 test targets instead of 22.
+* **What stays the same:** Cargo still owns dependencies, releases, and local builds. A daily run on `main` still runs every test with no cache, plus the full Cargo suite.
+* **What's next:** `conformance-fixtures` (about 12 to 19 minutes) is now the slowest job on every push. Teaching Bazel which conformance checks a push affects is the next step.
+
+The full CI history and how it was measured are in [Appendix B](#appendix-b-frontend-crates-ci-build-time-may-to-december-2026).
 
 # Motivation
 
-frontend-crates CI takes about 30 minutes on every push, even for a one-line fix or a README edit. Cargo caches compiled code, but it never remembers that a test already passed, so every push reruns the full suite: about 4,000 Rust tests plus about 20 minutes of Python and browser conformance checks.
+Every push pays the full cost, even a one-line fix or a README edit. Cargo caches compiled code, but it doesn't remember that a test already passed. So it reruns about 4,000 Rust tests plus about 20 minutes of conformance checks every time.
 
-The parser count keeps growing. We have 17 v2 tool-call parser families today; vLLM has about 55 and SGLang about 42. A change to one parser shouldn't rerun every parser's tests and conformance.
+It gets worse as we add parsers. We have 17 v2 tool-call parser families today; vLLM has about 55 and SGLang about 42. Fixing one parser shouldn't rerun all of them.
 
-The usual workaround is hand-written path rules ("if only Markdown changed, skip tests", "if only GLM changed, run GLM tests"). Those rules have to know every file each test reads, they drift as the code changes, and one wrong rule silently skips a test that should have failed.
+The usual workaround is hand-written path rules ("skip tests if only Markdown changed"). Those drift as the code changes, and one wrong rule silently skips a test that should have failed. Bazel builds the graph from what each test declares it reads, and its sandbox fails a test that reads anything else.
 
 ## Goals
 
@@ -78,6 +87,113 @@ After the first workflow change, tuning which jobs run **SHOULD** happen in repo
 ## How it works
 
 Bazel keeps a map of what every test reads: source files, crates, and fixture folders. When a push lands, Bazel follows the arrows from the changed files. Everything the arrows reach reruns; everything else is reused from the cache. Splitting the code, tests, and conformance per parser family makes those chains short.
+
+A worked example, with what reruns for a Nemotron fix, is in [Appendix A](#appendix-a-worked-example-and-what-has-to-land).
+
+## Results so far (measured on CI)
+
+* Whole CI run: 19.2 min with #678 versus 29.4 min with #677 alone, one run each in the same week, with an empty Bazel cache.
+* README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
+* A warm-cache Bazel run reran 7 of 112 tests in 5.0 min.
+* With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
+* Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family targets in step 4 of the rollout fix that.
+* Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
+* A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
+
+## Rollout and status
+
+| Step | What | Status |
+| -- | -- | -- |
+| 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `ci/bazel/ci.sh scope` hook so later changes are script-only | Green, waiting for approval |
+| 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Green, lands after #677 |
+| 3 | [frontend-crates#711](https://github.com/ai-dynamo/frontend-crates/pull/711), which absorbed #704: split v2 tests and conformance per parser family, make conformance reproducible from explicit inputs, and reuse a passing replay on repeat pushes (no Bazel changes) | Merged 2026-12-04 |
+| 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
+| 5 | Conformance speedups: [frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710) rebalances the slow conformance shards (measured on CI: viewer shards 3.8-6.2 min and native-browser shards 3.1-4.5 min, down from 15.0-17.1 min), and [frontend-crates#739](https://github.com/ai-dynamo/frontend-crates/pull/739) fixes the post-merge capture job, whose last 8 runs failed after 114.8 to 155.5 min each | #710 merged 2026-12-02; #739 in progress. The graph-based conformance skip is ready locally, stacked on #678 |
+
+## What doesn't change
+
+Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does releases, publishing, and local builds. External crates already come from Cargo through rules_rust's crate_universe; the links between our own crates will be generated from `cargo metadata`.
+
+## Acceptance criteria
+
+- [ ] Pin Bazel and `rules_rust` through Bzlmod, use Bazelisk on GitHub-hosted Ubuntu and Fastchecker, and pin the workspace Rust toolchain. Verify sandbox admission on both. Import dependencies from Cargo and validate the dependency pin update workflow.
+- [ ] Declare normal, dev, and build dependencies and fixture runfiles. Preserve nextest-equivalent coverage, doctests, ignored XGrammar runs, package checks, protocol schema and recovery feature modes, PyO3 import ABI, and multimodal all-features coverage across the applicable CI targets. Cargo-specific packaging and [crates.io](http://crates.io) release continue through Cargo.
+- [ ] Declare separate authored, native v2, latest v1, peer and historical input groups. Move checkout-relative discovery to declared runfiles and action outputs. The current Rust materializer selects both native v2 and latest vLLM Rust for shared consumers, so give the native replay its own narrow input set. Pass release provenance explicitly and keep per-SHA stamping downstream of reusable generation.
+- [ ] Shadow the selector on exact historical PR diffs and live mirror runs. Verify an isolated multimodal edit selects multimodal checks, a root README edit selects only any declared docs checks, peer or historical YAML selects report checks, current native v2 YAML selects strict replay and report checks, and shared structural grammar selects dependent parser tests. Include additions, deletions, moves, build definitions, toolchain or lock changes, and a missing or ambiguous baseline. Use exhaustive validation when selection cannot be established.
+- [ ] Prove coverage by comparing executed test IDs, feature modes, capture receipts, and reader-visible publication output against the existing gate. Preserve full-history qualification on the initial cutover. Check every selected result and required receipt in a stable required check. Keep an explicit full-suite fallback.
+- [ ] Replace frontend-crates#670's path rule only after parity and savings are demonstrated. Preserve mirror authorization, source SHA binding, artifact retention/recovery, release preview rules, deployment controls, and cleanup isolation. Verify Bazel-only metadata changes do not initiate crate version bumps.
+
+# Alternate Solutions
+
+## Alt 1 Hand-written path rules in CI
+
+**Pros:** Small, no new tool.
+
+**Cons:** Rules must list every file each test reads, drift as code changes, and a wrong rule silently skips a failing test.
+
+**Reason Rejected:** Not safe at the size frontend-crates is heading to.
+
+## Alt 2 Split the Cargo job into parallel jobs
+
+**Pros:** No new build system; cuts wall clock when runners are free.
+
+**Cons:** Still runs every test on every push and costs more runner time. Busy runners hurt this the same as any build system; Bazel's gain is skipping tests whose inputs didn't change, with no hand-written skip rules. Conformance shard rebalancing ([frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710)) is this kind of speedup and works alongside Bazel.
+
+**Reason Rejected:** Doesn't reduce work, only spreads it.
+
+## Alt 3 A changed-crate script on top of Cargo
+
+**Pros:** Simple, uses `cargo metadata`.
+
+**Cons:** Crate-level only; doesn't track fixtures, data files, or `include_str!` inputs; no memory of earlier passes across branches.
+
+**Reason Rejected:** Too coarse and can miss test inputs.
+
+## Alt 4 Cargo-only speedups combined
+
+A docs-only path filter, parallel lint and test jobs, `cargo nextest run --partition` across runners, sccache on the Actions cache, and a prebuilt CI image.
+
+**Pros:** No new build system; each piece is well known.
+
+**Cons:** Still runs every affected crate's full test suite; partitioning adds runners and setup cost per push; the docs-only filter is the only part that skips work.
+
+**Reason Rejected:** Cuts wall clock, not work. Pieces of it (the docs-only filter, sccache) can still be used next to Bazel.
+
+## Alt 5 Crate split plus dep-info test selection
+
+Split `parsers/v2` into a core crate and one crate per family, and select affected test binaries from `cargo metadata` and rustc dep-info.
+
+**Pros:** Cargo stays the only build system; family granularity matches what ships.
+
+**Cons:** A large public crate restructure for consumers; selection logic and result caching across runs still have to be built and maintained by hand.
+
+**Reason Rejected:** The crate split is worth considering on its own merits, and Bazel would follow it one-to-one. Building our own selection and cache on top of Cargo is the part Bazel already does.
+
+## Alt 6 Tiered CI
+
+Run the fast affected checks per push, and the full suite in a merge queue or on `main`.
+
+**Pros:** Doesn't depend on cached results being correct for safety.
+
+**Cons:** Still needs a way to pick the affected checks per push.
+
+**Reason Rejected:** Not rejected: this proposal is a tiered design. Bazel picks the affected checks per push, and the daily no-cache Bazel and Cargo run on `main` is the full tier.
+
+## Alt 7 Coverage-based test selection
+
+Build a per-test coverage map (for example from `cargo llvm-cov`) and run only tests that covered the changed files.
+
+**Pros:** Works inside one crate.
+
+**Cons:** The map goes stale and needs periodic rebuilds; it misses data files and `include_str!` inputs; coverage runs are slow.
+
+**Reason Rejected:** Less precise than declared inputs and harder to trust.
+
+## Other graph-based build tools
+
+Buck2 with reindeer and Nix with crane can also cache per crate from Cargo metadata. Bazel was picked because rules_rust and crate_universe are widely used, and Bazel's sandbox enforces declared inputs. We haven't measured the other two on this repository.
+
+# Appendix A: worked example and what has to land
 
 ## Example: a Nemotron parser fix plus a Nemotron conformance YAML change
 
@@ -229,127 +345,11 @@ How a CI run uses these files:
 5. **Run, reusing the cache.** `bazel test //...` hashes each target's inputs. When the hash matches a passing result in the cache restored from `main`, Bazel reuses it without running the test. Only targets whose inputs changed rerun.
 6. **Save the cache on `main`.** Pushes to `main` save the updated cache, so the next PR starts warm.
 
-## What doesn't change
-
-Cargo stays the source of truth: people edit `Cargo.toml`, and Cargo still does releases, publishing, and local builds. External crates already come from Cargo through rules_rust's crate_universe; the links between our own crates will be generated from `cargo metadata`.
-
 How common each row is: in the last 200 commits on `main`, 70 were release-plz commits (64 patch bumps, 6 minor, 0 major) that touch only `Cargo.toml`, `Cargo.lock`, and `CHANGELOG.md`. Of the other 126, 55 were `fix:` commits, and 41 of those changed source in one crate or less. The shared parser core changed more often than any single family during that period because it was being extracted; most upcoming work is per parser.
 
-## Results so far (measured on CI)
-
-* README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
-* A warm-cache Bazel run reran 7 of 112 tests in 5.0 min.
-* With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
-* Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family split below fixes that.
-* Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
-* A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
-
-* How CI time grew from May to December, and the early whole-run numbers for #677 and #678, are in the appendix at the end: [frontend-crates CI build time, May to December 2026](#appendix-frontend-crates-ci-build-time-may-to-december-2026).
-
-## Rollout and status
-
-| Step | What | Status |
-| -- | -- | -- |
-| 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `ci/bazel/ci.sh scope` hook so later changes are script-only | Green, waiting for approval |
-| 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Green, lands after #677 |
-| 3 | [frontend-crates#711](https://github.com/ai-dynamo/frontend-crates/pull/711), which absorbed #704: split v2 tests and conformance per parser family, make conformance reproducible from explicit inputs, and reuse a passing replay on repeat pushes (no Bazel changes) | Merged 2026-12-04 |
-| 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
-| 5 | Conformance speedups: [frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710) rebalances the slow conformance shards (measured on CI: viewer shards 3.8-6.2 min and native-browser shards 3.1-4.5 min, down from 15.0-17.1 min), and [frontend-crates#739](https://github.com/ai-dynamo/frontend-crates/pull/739) fixes the post-merge capture job, whose last 8 runs failed after 114.8 to 155.5 min each | #710 merged 2026-12-02; #739 in progress. The graph-based conformance skip is ready locally, stacked on #678 |
-
-## Acceptance criteria
-
-- [ ] Pin Bazel and `rules_rust` through Bzlmod, use Bazelisk on GitHub-hosted Ubuntu and Fastchecker, and pin the workspace Rust toolchain. Verify sandbox admission on both. Import dependencies from Cargo and validate the dependency pin update workflow.
-- [ ] Declare normal, dev, and build dependencies and fixture runfiles. Preserve nextest-equivalent coverage, doctests, ignored XGrammar runs, package checks, protocol schema and recovery feature modes, PyO3 import ABI, and multimodal all-features coverage across the applicable CI targets. Cargo-specific packaging and [crates.io](http://crates.io) release continue through Cargo.
-- [ ] Declare separate authored, native v2, latest v1, peer and historical input groups. Move checkout-relative discovery to declared runfiles and action outputs. The current Rust materializer selects both native v2 and latest vLLM Rust for shared consumers, so give the native replay its own narrow input set. Pass release provenance explicitly and keep per-SHA stamping downstream of reusable generation.
-- [ ] Shadow the selector on exact historical PR diffs and live mirror runs. Verify an isolated multimodal edit selects multimodal checks, a root README edit selects only any declared docs checks, peer or historical YAML selects report checks, current native v2 YAML selects strict replay and report checks, and shared structural grammar selects dependent parser tests. Include additions, deletions, moves, build definitions, toolchain or lock changes, and a missing or ambiguous baseline. Use exhaustive validation when selection cannot be established.
-- [ ] Prove coverage by comparing executed test IDs, feature modes, capture receipts, and reader-visible publication output against the existing gate. Preserve full-history qualification on the initial cutover. Check every selected result and required receipt in a stable required check. Keep an explicit full-suite fallback.
-- [ ] Replace frontend-crates#670's path rule only after parity and savings are demonstrated. Preserve mirror authorization, source SHA binding, artifact retention/recovery, release preview rules, deployment controls, and cleanup isolation. Verify Bazel-only metadata changes do not initiate crate version bumps.
-
-# Alternate Solutions
-
-## Alt 1 Hand-written path rules in CI
-
-**Pros:** Small, no new tool.
-
-**Cons:** Rules must list every file each test reads, drift as code changes, and a wrong rule silently skips a failing test.
-
-**Reason Rejected:** Not safe at the size frontend-crates is heading to.
-
-## Alt 2 Split the Cargo job into parallel jobs
-
-**Pros:** No new build system; cuts wall clock when runners are free.
-
-**Cons:** Still runs every test on every push and costs more runner time. Busy runners hurt this the same as any build system; Bazel's gain is skipping tests whose inputs didn't change, with no hand-written skip rules. Conformance shard rebalancing ([frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710)) is this kind of speedup and works alongside Bazel.
-
-**Reason Rejected:** Doesn't reduce work, only spreads it.
-
-## Alt 3 A changed-crate script on top of Cargo
-
-**Pros:** Simple, uses `cargo metadata`.
-
-**Cons:** Crate-level only; doesn't track fixtures, data files, or `include_str!` inputs; no memory of earlier passes across branches.
-
-**Reason Rejected:** Too coarse and can miss test inputs.
-
-## Alt 4 Cargo-only speedups combined
-
-A docs-only path filter, parallel lint and test jobs, `cargo nextest run --partition` across runners, sccache on the Actions cache, and a prebuilt CI image.
-
-**Pros:** No new build system; each piece is well known.
-
-**Cons:** Still runs every affected crate's full test suite; partitioning adds runners and setup cost per push; the docs-only filter is the only part that skips work.
-
-**Reason Rejected:** Cuts wall clock, not work. Pieces of it (the docs-only filter, sccache) can still be used next to Bazel.
-
-## Alt 5 Crate split plus dep-info test selection
-
-Split `parsers/v2` into a core crate and one crate per family, and select affected test binaries from `cargo metadata` and rustc dep-info.
-
-**Pros:** Cargo stays the only build system; family granularity matches what ships.
-
-**Cons:** A large public crate restructure for consumers; selection logic and result caching across runs still have to be built and maintained by hand.
-
-**Reason Rejected:** The crate split is worth considering on its own merits, and Bazel would follow it one-to-one. Building our own selection and cache on top of Cargo is the part Bazel already does.
-
-## Alt 6 Tiered CI
-
-Run the fast affected checks per push, and the full suite in a merge queue or on `main`.
-
-**Pros:** Doesn't depend on cached results being correct for safety.
-
-**Cons:** Still needs a way to pick the affected checks per push.
-
-**Reason Rejected:** Not rejected: this proposal is a tiered design. Bazel picks the affected checks per push, and the daily no-cache Bazel and Cargo run on `main` is the full tier.
-
-## Alt 7 Coverage-based test selection
-
-Build a per-test coverage map (for example from `cargo llvm-cov`) and run only tests that covered the changed files.
-
-**Pros:** Works inside one crate.
-
-**Cons:** The map goes stale and needs periodic rebuilds; it misses data files and `include_str!` inputs; coverage runs are slow.
-
-**Reason Rejected:** Less precise than declared inputs and harder to trust.
-
-## Other graph-based build tools
-
-Buck2 with reindeer and Nix with crane can also cache per crate from Cargo metadata. Bazel was picked because rules_rust and crate_universe are widely used, and Bazel's sandbox enforces declared inputs. We haven't measured the other two on this repository.
-
-# Appendix: frontend-crates CI build time, May to December 2026
+# Appendix B: frontend-crates CI build time, May to December 2026
 
 Measured from GitHub Actions data on 2026-12-05 and 2026-12-06.
-
-## In short
-
-* **CI got slow.** A typical CI run took about 5 minutes in June. It took about 24 minutes in November, and close to 30 in early December.
-* **Most runs are re-pushes.** For every new PR, there are about 3 to 4 more pushes to it, and each push runs all of CI again.
-* **We open more PRs.** About twice as many a week since late September. About 3 in 4 PRs land.
-* **So the cost multiplies:** more PRs, times more pushes per PR, times slower runs.
-* **Waiting for a runner is not the problem.** The typical wait is about 0 minutes. The time goes into the work itself.
-* **For this DEP:** skipping tests whose inputs did not change goes straight at the repeat pushes. But the biggest speedup so far came from a Cargo-only change (#415), so Bazel should be measured against Cargo-only fixes too.
-* **Early Bazel numbers:** with #678, one full CI run took 19.2 minutes instead of 29.4. That fixes the Rust part. The `conformance-fixtures` job still takes about 12 to 19 minutes on every push, so it's next.
-
-![CI time, CI runs, and PRs per week](NNNN_images/ci_summary_3up.png)
 
 ## Early numbers from #677 and #678 (preliminary)
 
