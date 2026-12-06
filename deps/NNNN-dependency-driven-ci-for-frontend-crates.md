@@ -29,9 +29,9 @@ frontend-crates CI got about 5 times slower since June, and every push pays for 
 ![CI time, CI runs, and PRs per week](NNNN_images/ci_summary_3up.png)
 
 * **The problem:** a typical CI run went from about 5 minutes in June to about 28 in early December. Most runs are re-pushes to an open PR (1,974 of 2,546 PR runs), and each one reruns everything.
-* **Early results:** with [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) and [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), a full CI run took 19.2 minutes instead of 29.4, before Bazel had any cache. A README-only push reran 0 tests. A release-plz version bump reruns 2 of 119 test targets instead of 22.
+* **Early results:** on today's `main`, a full CI run with [#678](https://github.com/ai-dynamo/frontend-crates/pull/678) took 16.9 minutes instead of 26.5 with [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) alone, before Bazel had any cache. A README-only push reran 0 tests. A release-plz version bump reruns 2 of 119 test targets instead of 22.
 * **What stays the same:** Cargo still owns dependencies, releases, and local builds. A daily run on `main` still runs every test with no cache, plus the full Cargo suite.
-* **What's next:** `conformance-fixtures` (about 12 to 19 minutes) is now the slowest job on every push. Teaching Bazel which conformance checks a push affects is the next step.
+* **What's next:** land #677 and #678 so `main` builds a Bazel cache (a warm run took 5 minutes on an earlier head). Then skip conformance when a push can't affect it. A working prototype would have skipped it on 35 of the last 100 non-release commits on `main`, saving about 17 minutes each time.
 
 The full CI history and how it was measured are in [Appendix B](#appendix-b-frontend-crates-ci-build-time-may-to-december-2026).
 
@@ -92,7 +92,8 @@ A worked example, with what reruns for a Nemotron fix, is in [Appendix A](#appen
 
 ## Results so far (measured on CI)
 
-* Whole CI run: 19.2 min with #678 versus 29.4 min with #677 alone, one run each in the same week, with an empty Bazel cache.
+* Whole CI run on today's `main`: 16.9 min with #678 versus 26.5 min with #677 alone, one run each, both with an empty Bazel cache.
+* Conformance skip (local prototype, stacked on #678): replayed over the last 100 non-release commits on `main`, 35 would skip `conformance-fixtures`, which averaged 17.1 min over 5 recent `main` runs. A Bazel query error or an unmapped path runs conformance, so 35 is conservative.
 * README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
 * A warm-cache Bazel run reran 7 of 112 tests in 5.0 min.
 * With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
@@ -355,13 +356,13 @@ Measured from GitHub Actions data on 2026-12-05 and 2026-12-06.
 
 Bazel stops the Rust part of the growth. It doesn't stop the conformance part yet.
 
-| One CI run each, same week | Whole CI run | Slowest Rust job | Slowest conformance job |
+| One CI run each, both rebased on `main` `71e386cc4` (2026-12-06) | Whole CI run | Slowest Rust job | Slowest conformance job |
 | -- | -- | -- | -- |
-| #677 (Bazel added, Cargo still runs everything) | 29.4 min | `rust` 27.5 min | `viewer-1` 20.9 min |
-| #678 (Bazel takes over most Rust checks) | 19.2 min | `bazel-rust` 17.6 min, empty cache | `conformance-fixtures` 17.0 min |
+| #677 (Bazel added, Cargo still runs everything) | 26.5 min | `rust` 25.0 min | `conformance-fixtures` 18.6 min |
+| #678 (Bazel takes over most Rust checks) | 16.9 min | `bazel-rust` 15.5 min, empty cache | `conformance-fixtures` 10.4 min |
 
-* That's about 10 minutes off every push, from one run each. I'll measure again after #677 merges, since `main` has no Bazel cache yet. On an earlier head with a warm cache, `bazel-rust` took 5 minutes and reran 7 of 112 test targets.
-* Both runs were on heads from before #710 merged. On `main` this week, #710 brought the `conformance-check` shards down to about 6 minutes, so the floor is now `conformance-fixtures` at about 12 to 19 minutes. It runs on every push. The next step is to teach `ci/bazel/ci.sh scope` to skip it when no parser or fixture changed.
+* That's about 10 minutes off every push, from one run each. An earlier pair, before the rebase, took 29.4 and 19.2 minutes. I'll measure again after #677 merges, since `main` has no Bazel cache yet. On an earlier head with a warm cache, `bazel-rust` took 5 minutes and reran 7 of 112 test targets.
+* Both heads include #710, which brought the `conformance-check` shards down to about 6 minutes. `conformance-fixtures` took 10.4 to 18.6 minutes on these runs and 12.0 to 19.1 minutes on 5 recent `main` runs, and it runs on every push. The conformance skip prototype asks Bazel whether a push touches any conformance input. Replayed over 100 recent non-release commits on `main` (`ca4d92563` to `71e386cc4`), 35 would skip it. README, docs, multimodal, and renderer-only changes skip; parser source, fixtures, the viewer, lock files, and build files run it; a query error, an unmapped or deleted path, a missing base, or a push to `main` runs it.
 * #739 (in progress) fixes the post-merge conformance capture job. Its last 8 runs failed after 114.8 to 155.5 minutes each and held up crate releases. Once it merges, a merge with no new Dynamo release should take about 3 minutes. That's expected, not measured on CI yet. It's the post-merge job, so it doesn't change per-push CI time.
 * Release-plz commits now rerun 2 of 119 test targets instead of 22.
 
