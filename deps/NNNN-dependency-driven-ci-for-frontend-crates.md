@@ -20,7 +20,7 @@
 
 **Pull Request**: [enhancements#105](https://github.com/ai-dynamo/enhancements/pull/105)
 
-**Implementation PR / Tracking Issue**: [DIS-3572](https://linear.app/nvidia/issue/DIS-3572), [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677), [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), [#704](https://github.com/ai-dynamo/frontend-crates/pull/704), [#710](https://github.com/ai-dynamo/frontend-crates/pull/710), [#711](https://github.com/ai-dynamo/frontend-crates/pull/711)
+**Implementation PR / Tracking Issue**: [DIS-3572](https://linear.app/nvidia/issue/DIS-3572), [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677), [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), [#711](https://github.com/ai-dynamo/frontend-crates/pull/711), [#739](https://github.com/ai-dynamo/frontend-crates/pull/739), [#710](https://github.com/ai-dynamo/frontend-crates/pull/710), [#711](https://github.com/ai-dynamo/frontend-crates/pull/711)
 
 # Summary
 
@@ -209,7 +209,7 @@ Bazel only knows what the build files tell it. This is the list of files, what e
 | `ci/bazel/ci.sh` | What CI calls: `plan` installs Bazelisk and picks the cache key, `scope` asks Bazel which checks a push affects, `test` runs them. | #677, #678 |
 | `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Runs `ci/bazel/ci.sh` in the `prepare` and `bazel-rust` jobs, adds the daily no-cache run on `main`, and syncs `MODULE.bazel.lock` in the release job. This is the one workflow change; later tuning happens in `ci/bazel/ci.sh`. | #677 |
 
-The code reorganization that makes per-parser targets possible lands first, with no Bazel in it: #704 splits the v2 parser core into private modules, groups the v2 tests per family, and makes conformance read explicit inputs instead of calling git.
+The code reorganization that makes per-parser targets possible landed first, with no Bazel in it: #711 (which absorbed #704) splits the v2 parser core into private modules, groups the v2 tests per family, and makes conformance read explicit inputs instead of calling git. #677 follows that layout: each `tests/<family>/main.rs` is its own Bazel test target, and a test fails if Bazel's list of explicit `[[test]]` targets drifts from `Cargo.toml`.
 
 How a CI run uses these files:
 
@@ -244,15 +244,17 @@ How common each row is: in the last 200 commits on `main`, 70 were release-plz c
 * Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
 * A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
 
+* How CI time grew from May to December, and the early whole-run numbers for #677 and #678, are in the appendix at the end: [frontend-crates CI build time, May to December 2026](#appendix-frontend-crates-ci-build-time-may-to-december-2026).
+
 ## Rollout and status
 
 | Step | What | Status |
 | -- | -- | -- |
 | 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `ci/bazel/ci.sh scope` hook so later changes are script-only | Green, waiting for approval |
 | 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Green, lands after #677 |
-| 3 | [frontend-crates#704](https://github.com/ai-dynamo/frontend-crates/pull/704): split v2 tests and conformance per parser family and make conformance reproducible from explicit inputs (no Bazel changes) | Draft, waiting for #677's longer conformance time limit |
+| 3 | [frontend-crates#711](https://github.com/ai-dynamo/frontend-crates/pull/711), which absorbed #704: split v2 tests and conformance per parser family, make conformance reproducible from explicit inputs, and reuse a passing replay on repeat pushes (no Bazel changes) | Merged 2026-12-04 |
 | 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
-| 5 | Conformance speedups that help every run: [frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710) rebalances the slow conformance shards (measured on CI: viewer shards 3.8-6.2 min and native-browser shards 3.1-4.5 min, down from 15.0-17.1 min), and [frontend-crates#711](https://github.com/ai-dynamo/frontend-crates/pull/711) reuses validated inputs for the 13-minute replay test | #710 green as a draft; #711 in progress. The graph-based conformance skip is ready locally, stacked on #678 |
+| 5 | Conformance speedups: [frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710) rebalances the slow conformance shards (measured on CI: viewer shards 3.8-6.2 min and native-browser shards 3.1-4.5 min, down from 15.0-17.1 min), and [frontend-crates#739](https://github.com/ai-dynamo/frontend-crates/pull/739) fixes the post-merge capture job, whose last 8 runs failed after 114.8 to 155.5 min each | #710 merged 2026-12-02; #739 in progress. The graph-based conformance skip is ready locally, stacked on #678 |
 
 ## Acceptance criteria
 
@@ -332,3 +334,140 @@ Build a per-test coverage map (for example from `cargo llvm-cov`) and run only t
 ## Other graph-based build tools
 
 Buck2 with reindeer and Nix with crane can also cache per crate from Cargo metadata. Bazel was picked because rules_rust and crate_universe are widely used, and Bazel's sandbox enforces declared inputs. We haven't measured the other two on this repository.
+
+# Appendix: frontend-crates CI build time, May to December 2026
+
+Measured from GitHub Actions data on 2026-12-05 and 2026-12-06.
+
+## In short
+
+* **CI got slow.** A typical CI run took about 5 minutes in June. It took about 24 minutes in November, and close to 30 in early December.
+* **Most runs are re-pushes.** For every new PR, there are about 3 to 4 more pushes to it, and each push runs all of CI again.
+* **We open more PRs.** About twice as many a week since late September. About 3 in 4 PRs land.
+* **So the cost multiplies:** more PRs, times more pushes per PR, times slower runs.
+* **Waiting for a runner is not the problem.** The typical wait is about 0 minutes. The time goes into the work itself.
+* **For this DEP:** skipping tests whose inputs did not change goes straight at the repeat pushes. But the biggest speedup so far came from a Cargo-only change (#415), so Bazel should be measured against Cargo-only fixes too.
+* **Early Bazel numbers:** with #678, one full CI run took 19.2 minutes instead of 29.4. That fixes the Rust part. The `conformance-fixtures` job still takes about 12 to 19 minutes on every push, so it's next.
+
+![CI time, CI runs, and PRs per week](NNNN_images/ci_summary_3up.png)
+
+## Early numbers from #677 and #678 (preliminary)
+
+Bazel stops the Rust part of the growth. It doesn't stop the conformance part yet.
+
+| One CI run each, same week | Whole CI run | Slowest Rust job | Slowest conformance job |
+| -- | -- | -- | -- |
+| #677 (Bazel added, Cargo still runs everything) | 29.4 min | `rust` 27.5 min | `viewer-1` 20.9 min |
+| #678 (Bazel takes over most Rust checks) | 19.2 min | `bazel-rust` 17.6 min, empty cache | `conformance-fixtures` 17.0 min |
+
+* That's about 10 minutes off every push, from one run each. I'll measure again after #677 merges, since `main` has no Bazel cache yet. On an earlier head with a warm cache, `bazel-rust` took 5 minutes and reran 7 of 112 test targets.
+* Both runs were on heads from before #710 merged. On `main` this week, #710 brought the `conformance-check` shards down to about 6 minutes, so the floor is now `conformance-fixtures` at about 12 to 19 minutes. It runs on every push. The next step is to teach `ci/bazel/ci.sh scope` to skip it when no parser or fixture changed.
+* #739 (in progress) fixes the post-merge conformance capture job. Its last 8 runs failed after 114.8 to 155.5 minutes each and held up crate releases. Once it merges, a merge with no new Dynamo release should take about 3 minutes. That's expected, not measured on CI yet. It's the post-merge job, so it doesn't change per-push CI time.
+* Release-plz commits now rerun 2 of 119 test targets instead of 22.
+
+## Answer
+
+CI is much slower than it was. The median wall-clock time of a PR CI run in frontend-crates went from 4.9 minutes in June 2026 (235 runs) to 24.1 minutes in November (462 runs). In the last full three days of data (Dec 3 to Dec 5, 44 runs) it was 28.2 minutes, with a p90 of 49.1 minutes. The work done per run grew faster than the wait: median job-minutes per run (sum of all job durations, shards run in parallel) went from 5.1 in June to 109.3 in November. This strengthens the case for this DEP. It confirms the "about 30 minutes on every push" claim and shows the cost is still rising. It does not show that Bazel is the only fix: the largest single drop in the data came from a Cargo-side change (#415), which is the point reviewer nv-anants raised in the alternatives.
+
+## Method
+
+* Date range: first CI run on 2026-05-13 to 2026-12-05 (Pacific Time). Weeks start Monday.
+* Source: `gh api` on ai-dynamo/frontend-crates, read-only. All 16,288 workflow runs were listed. 3,378 of them are the `ci` workflow. I pulled the jobs for all 3,378. No sampling was used, so there is no seed.
+* Build time = last job `completed_at` minus first job `started_at` in a run. Queue time = job `started_at` minus job `created_at`, averaged per run, then the median across runs.
+* Time stats use runs that finished as success or failure (3,296 of 3,378). 72 cancelled runs and 2 startup failures are counted but not timed. 11 runs had no job data.
+* Kinds: "new PR" is the first CI run for a PR number (572). "Push to existing PR" is a later run on the same PR with a new head SHA (1,974). "Rerun" is attempt above 1, or a repeat of a SHA already seen on that PR (51). "Main push" is a push event on main (686). Manual dispatches (65) and pushes to branches with no PR (30) are counted separately.
+* The PR number comes from the `pull-request/N` mirror branch (used since mid July), the run's pull_requests field, or the PR list by head SHA or branch name.
+* Reruns are excluded from time stats. A rerun of failed jobs keeps the start time of the first attempt, so wall-clock is wrong for them (some show hours).
+* Failed runs are included in the headline numbers, as asked. Success-only PR medians are within 1.0 minute of the all-runs medians in every month (for example 12.2 versus 11.2 in September and 34.5 versus 33.5 in December).
+
+## Results
+
+![Weekly median and p90 CI build time](NNNN_images/ci_build_time_weekly.png)
+
+![Runs per week by kind](NNNN_images/ci_runs_per_week.png)
+
+Monthly, in minutes. "PR" = new PR plus push to existing PR. Counts are all runs of that kind. May starts 05-13 and December covers only 12-01 to 12-05.
+
+| Month | New PR runs | Existing-PR pushes | Main pushes | Reruns | PR timed runs | PR median | PR p90 | New PR median | Existing-PR median | Main median | Median job-minutes per run | Failed runs |
+| -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |
+| May | 5 | 7 | 3 | 2 | 11 | 3.1 | 9.2 | 4.3 | 3.0 | 4.9 | 4.6 | 0% |
+| Jun | 66 | 169 | 79 | 8 | 235 | 4.9 | 5.2 | 4.8 | 4.9 | 5.0 | 5.1 | 9% |
+| Jul | 68 | 295 | 86 | 5 | 361 | 6.2 | 8.2 | 6.1 | 6.2 | 6.3 | 10.4 | 18% |
+| Aug | 30 | 207 | 41 | 2 | 237 | 8.8 | 10.4 | 9.7 | 8.4 | 9.7 | 10.2 | 18% |
+| Sep | 80 | 317 | 95 | 6 | 397 | 11.2 | 19.4 | 11.0 | 11.2 | 11.3 | 14.4 | 23% |
+| Oct | 166 | 531 | 181 | 10 | 671 | 19.5 | 32.7 | 18.9 | 19.8 | 19.3 | 36.2 | 19% |
+| Nov | 124 | 352 | 159 | 14 | 462 | 24.1 | 42.4 | 23.5 | 24.2 | 26.8 | 109.3 | 20% |
+| Dec 1-5 | 33 | 96 | 42 | 4 | 123 | 33.5 | 60.9 | 29.9 | 35.1 | 31.3 | 136.0 | 12% |
+
+Notes on the table. "Failed runs" and job-minutes cover PR and main runs that finished as success or failure. New-PR and existing-PR runs take about the same time in every month, so the cost is per push, not per kind. The median PR has 2 distinct pushes (575 PRs).
+
+Queue time is small. The median of per-run average job queue delay is 0.0 to 0.1 minutes in every month, 0.4 in December. Runner contention happened on a few days: the daily median was 2.1 minutes on Oct 30, 2.6 on Nov 3, 1.8 on Nov 30 and 2.0 on Dec 1. Nov 30 and Dec 1 are why the week of Nov 30 shows a median of 37.6 minutes and a p90 of 65.0 (all PR runs). From Dec 3 to Dec 5 the median was 28.2 minutes.
+
+## Pull requests opened and merged per week
+
+![PRs opened and merged per week](NNNN_images/prs_per_week.png)
+
+* Each bar is the PRs opened that week, colored by what happened to them later: merged (green), closed without merging (red), or still open (gray). The line is the PRs merged that week, no matter when they were opened.
+* Of all 629 PRs, 470 merged (75%), 85 were closed without merging (14%), and 74 are still open (12%). Of the PRs that are finished, 85% merged.
+* PR volume roughly doubled in late September. Before then, 1 to 24 PRs were opened a week and 0 to 20 merged. Since the week of 2026-09-21, 25 to 57 were opened a week and 16 to 38 merged.
+* More PRs, each pushed several times, means more CI runs. That is on top of each run getting slower (see Results).
+* The last week (starting 2026-11-30) is not over yet, so its gray "still open" part will shrink as those PRs land or close.
+* Data: GitHub PR list for ai-dynamo/frontend-crates, pulled 2026-12-06, weeks start Monday in Pacific Time.
+
+## Bottlenecks
+
+Based on 2,602 successful PR and main runs with job data. Duration is the longest shard of each job group, median and p90 across runs.
+
+| Job | Runs | Median | p90 |
+| -- | -- | -- | -- |
+| conformance-utils (Oct to early Nov only) | 136 | 16.0 | 20.5 |
+| bazel-rust (shadow job on #677 and #678 only; 27 runs in total) | 18 | 13.9 | 16.4 |
+| conformance-check (shard matrix) | 556 | 13.5 | 18.9 |
+| rust | 2,602 | 11.9 | 26.0 |
+| conformance-fixtures | 697 | 10.3 | 17.3 |
+| conformance-browser (Oct to mid Nov only) | 292 | 6.1 | 18.0 |
+| pages-build | 697 | 4.2 | 6.5 |
+
+* The `rust` job is the last job to finish in 1,688 of 2,602 runs. `finalize-publication` is last in 504 and `conformance-table` in 259.
+* `rust` median by month: 4.9 min in June, 9.4 in August, 12.2 in September, 17.5 in October, 19.8 in November, 23.3 in December. It was the only long job until October.
+* Steps inside `rust`, median: "Run tests" 1.9 min in June, 5.6 in August, 8.4 in September, 12.4 in October, 7.1 in November. A step named "Rust checks" is 9.1 min in October, 15.3 in November and 18.2 in December. I did not read the workflow to confirm what moved between those two step names.
+* December `conformance-fixtures` is 17.2 min median, almost all in the step "Fixture-only checks", 16.1 min. It was 4.3 min in that step in October and 9.2 in November. `conformance-check` (the matrix) is 16.4 min for the slowest shard, and each shard's "Run planned validation" step is 3.6 min median. `pages-build` is 6.2 min.
+* The conformance jobs first appear in runs on 2026-10-12 (browser) and 2026-10-14 to 2026-10-21 (others). The current layout (`prepare`, `conformance-check`, `finalize-publication`) first appears on 2026-10-31 and 2026-11-03.
+
+## Changes that helped or hurt
+
+Dates are the merge time in Pacific Time. "Before / after" is the median of PR runs (new PR plus existing-PR push) in the 3 days before and after, with run counts. These windows are not matched for what each PR changed, so treat them as hints.
+
+| Change | Date | Before | After | Reading |
+| -- | -- | -- | -- | -- |
+| [#229 publish conformance report to GitHub Pages](<https://github.com/ai-dynamo/frontend-crates/pull/229>) | 2026-09-11 | 10.4 min (37 runs) | 11.2 min (25 runs) | Small increase. |
+| [#415 reduce Rust test job time with targeted test optimization](<https://github.com/ai-dynamo/frontend-crates/pull/415>) | 2026-10-15 | 31.3 min (74) | 18.7 min (41) | Largest step down in the data. Daily median fell from 30.2 min on Oct 14 to 16.8 on Oct 15. |
+| [#444 pin runners to ubuntu-24.04](<https://github.com/ai-dynamo/frontend-crates/pull/444>) | 2026-10-20 | 19.8 min (28) | 18.2 min (111) | No clear effect. |
+| [#447 speed up Rust and conformance utility checks](<https://github.com/ai-dynamo/frontend-crates/pull/447>) and [#456 Fastchecker runners and cargo-nextest](<https://github.com/ai-dynamo/frontend-crates/pull/456>) | 2026-10-20, 2026-10-21 | 19.6 min (67) | 17.8 min (96) | Modest. The weekly median fell from 19.4 to 12.5 by the week of Oct 26. |
+| [#470 optimize conformance reports for speed and space](<https://github.com/ai-dynamo/frontend-crates/pull/470>) | 2026-10-27 | 15.4 min (36) | 13.7 min (115) | Modest. |
+| [#521 restore conformance CI and reduce repeated work](<https://github.com/ai-dynamo/frontend-crates/pull/521>) | 2026-11-01 | 13.7 min (71) | 22.2 min (111) | Increase of about 8.5 min. It restored conformance publishing in CI. |
+| [#670 skip conformance jobs for multimodal-only PRs](<https://github.com/ai-dynamo/frontend-crates/pull/670>) | 2026-11-25 | 26.1 min (91, Nov 18 to 24) | 26.5 min (20, Nov 26 to 29) | No visible change. Few runs touch only multimodal files. |
+| [#710 rebalance browser shards, \~17 min to \~6 min](<https://github.com/ai-dynamo/frontend-crates/pull/710>) | 2026-12-02 | 28.4 min (64, Nov 25 to Dec 2, excluding the Nov 30 and Dec 1 contention days) | 28.2 min (44, Dec 3 to 5) | No visible change in total wall-clock. The `rust` and `conformance-fixtures` jobs, 20 to 23 and 17 minutes, now set the finish time. |
+
+Also: the daily median dipped to about 12 minutes on Oct 27 and Oct 28, then rose again. By the week of Nov 9 the weekly PR median was back to 24.1 minutes.
+
+## This DEP's claims vs the data
+
+* Claim: "CI takes about 30 minutes on every push." Data: PR run median 24.9 min (p90 30.2, 226 runs) from Nov 10 to Nov 29, and 28.2 min (p90 49.1, 44 runs) from Dec 3 to Dec 5. Main pushes: 26.8 min median in November (159 runs). Supported for the last 4 weeks. It was 5 minutes until early July, so the "30 minutes" is recent, not long-standing.
+* Claim: every push reruns everything. Data: new-PR and existing-PR runs have the same time distribution in every month, and 9% to 23% of runs fail each month, so many pushes are retries on the same PR. Consistent.
+* Claim: about 4,000 Rust tests plus about 20 minutes of conformance. Data: `rust` job 23.3 min median in December, conformance chain 16 to 17 min per stage. Consistent in size. I did not check test counts.
+* Claim: Bazel job runs reuse cache and finish fast (README-only push 1.3 min, warm run 5.0 min). Data: the `bazel-rust` job ran 27 times, only on #677 and #678. Median 13.7 min, range 1.2 to 17.6, 6 runs under 6 minutes. These are branches that were changing build files, so this is not a fair sample of the final design. On #678 the `rust` job fell to 8 to 12 minutes in the same runs as the checks moved to Bazel.
+* Reviewer nv-anants left 10 inline comments (the DEP author replied to each). Points that data can speak to:
+  * "Cargo-only speedups combined should be evaluated (Alt 4)." The data shows Cargo and runner changes gave the biggest drops (#415, then #447 and #456), so Alt 4 is worth a measured comparison. The data also shows the median returning to about 24 minutes within about 5 weeks of those changes, after the conformance jobs were restored (#521).
+  * "Busy runners hurt the Bazel job too." Queue time was only 0.0 to 0.1 min median in 7 of 8 months, but days with 1.8 to 2.6 min of queue delay added roughly 20 to 30 minutes to wall-clock on those days (Nov 30 median 59.3 min). Supported as a risk for any approach.
+  * "#710 is one of the biggest measured gains." Wall-clock did not change after #710 (see table), because other jobs set the finish time.
+  * The questions about undeclared inputs, cache correctness, lock file sync and Cargo versus Bazel test runs are about correctness, not time. This data does not speak to them.
+
+## Caveats and not measured
+
+* Wall-clock starts at the first job start, so it excludes any delay before the run was created (for example, the time for the `pull-request/N` mirror push to appear after a PR push). I did not measure that delay.
+* Before 2026-07-14, PR runs were `pull_request` events. After, they are pushes to `pull-request/N` branches. I treated both as PR runs.
+* Failed runs are included. A run that fails fast looks fast. The success-only medians are in the data folder but not charted.
+* Before/after windows for changes overlap with other merges and with runner contention. They are not causal.
+* Not measured: time spent by humans waiting for review, Bazel cache hit rates, cost in dollars, which files each PR touched (so the share of docs-only or single-parser pushes is not measured here), and test counts. The DEP's own numbers (70 of 200 commits are release-plz, etc.) were not re-checked.
+* Job minutes are the sum of job durations. They are a compute proxy, not a billing figure.
