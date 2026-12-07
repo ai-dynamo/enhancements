@@ -29,9 +29,9 @@ frontend-crates CI got about 5 times slower since June, and every push pays for 
 ![CI time, CI runs, and PRs per week](NNNN_images/ci_summary_3up.png)
 
 * **The problem:** a typical CI run went from about 5 minutes in June to about 28 in early December. Most runs are re-pushes to an open PR (1,974 of 2,546 PR runs), and each one reruns everything.
-* **Early results:** on today's `main`, a full CI run with [#678](https://github.com/ai-dynamo/frontend-crates/pull/678) took 16.9 minutes instead of 26.5 with [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) alone, before Bazel had any cache. A README-only push reran 0 tests. A release-plz version bump reruns 2 of 119 test targets instead of 22.
+* **Early results:** on today's `main`, a full CI run with [#678](https://github.com/ai-dynamo/frontend-crates/pull/678) took 16.9 minutes instead of 26.5 with [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) alone, before Bazel had any cache. A re-push that changed nothing reran 0 of 105 Bazel test targets, and `bazel-rust` took 1.2 minutes instead of 13.5. A README-only push reran 0 tests. A release-plz version bump reruns 2 of 119 test targets instead of 22.
 * **What stays the same:** Cargo still owns dependencies, releases, and local builds. A daily run on `main` still runs every test with no cache, plus the full Cargo suite.
-* **What's next:** land #677 and #678 so `main` builds a Bazel cache (a warm run took 5 minutes on an earlier head). Then skip conformance when a push can't affect it. A working prototype would have skipped it on 35 of the last 100 non-release commits on `main`, saving about 17 minutes each time.
+* **What's next:** land #677 and #678 so `main` builds a Bazel cache. Bazel's part of a re-push is now about a minute, so the whole run is set by the jobs Bazel doesn't own yet: the trimmed Cargo `rust` job (14.0 to 17.9 minutes) and conformance. Skip conformance when a push can't affect it. A working prototype would have skipped it on 35 of the last 100 non-release commits on `main`, saving about 17 minutes each time.
 
 The full CI history and how it was measured are in [Appendix B](#appendix-b-frontend-crates-ci-build-time-may-to-december-2026).
 
@@ -95,7 +95,8 @@ A worked example, with what reruns for a Nemotron fix, is in [Appendix A](#appen
 * Whole CI run on today's `main`: 16.9 min with #678 versus 26.5 min with #677 alone, one run each, both with an empty Bazel cache.
 * Conformance skip (local prototype, stacked on #678): replayed over the last 100 non-release commits on `main`, 35 would skip `conformance-fixtures`, which averaged 17.1 min over 5 recent `main` runs. A Bazel query error or an unmapped path runs conformance, so 35 is conservative.
 * README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
-* A warm-cache Bazel run reran 7 of 112 tests in 5.0 min.
+* PR re-pushes, with each PR keeping its own Bazel cache: `bazel-rust` reran 7 of 105 test targets in 5.0 min after a CI-script change, and 0 of 105 in 1.2 min after a push that changed nothing, versus 13.5 min with no cache. The whole run stayed at about 19.7 min both times, because the Cargo `rust` job (14.0 and 17.9 min) and `conformance-fixtures` (18.0 and 9.8 min) are now the long jobs.
+* Cache budget: the repository's GitHub Actions cache limit went from 10 GB to 50 GB on 2026-12-01. Each open PR keeps one pruned Bazel entry (about 1.4 GB). A workflow that never runs PR code deletes a PR's older entries after each run and all of them when the PR closes, so the PR entries don't push out `main`'s. Cargo's own caches are about 6.4 GB each and are most of the 47.5 GB in use today.
 * With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
 * Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family targets in step 4 of the rollout fix that.
 * Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
