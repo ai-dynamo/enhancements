@@ -26,6 +26,10 @@
 
 frontend-crates CI got about 5 times slower since June, and every push pays for it. This DEP makes CI rerun only the tests a push actually affects, using Bazel's dependency graph. Everything else comes back from a cache, already known to pass.
 
+![CI time, CI runs, and PRs per week, through 2026-12-11](NNNN_images/ci_summary_3up_2026-12-11.png)
+
+Updated with data through 2026-12-11. The earlier chart, through 2026-12-05, is below for comparison.
+
 ![CI time, CI runs, and PRs per week](NNNN_images/ci_summary_3up.png)
 
 * **The problem:** a typical CI run went from about 5 minutes in June to about 28 in early December. Most runs are re-pushes to an open PR (1,974 of 2,546 PR runs), and each one reruns everything.
