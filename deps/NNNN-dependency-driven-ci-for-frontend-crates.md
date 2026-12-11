@@ -26,7 +26,7 @@
 
 frontend-crates CI got about 5 times slower since June, and every push pays for it. This DEP makes CI rerun only the tests a push actually affects, using Bazel's dependency graph. Everything else comes back from a cache, already known to pass.
 
-![CI time, CI runs, and PRs per week, through 2026-12-11](NNNN_images/ci_summary_3up_2026-12-11.png)
+![CI time, CI runs, and PRs per week, through 2026-12-11](NNNN_images/ci_summary_3up_2026-12-11_382ce38.png)
 
 * **The problem:** a typical CI run went from about 5 minutes in June to about 28 in early December. Most runs are re-pushes to an open PR (1,974 of 2,546 PR runs), and each one reruns everything.
 * **Early results:** on today's `main`, a full CI run with [#678](https://github.com/ai-dynamo/frontend-crates/pull/678) took 16.9 minutes instead of 26.5 with [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) alone, before Bazel had any cache. A re-push that changed nothing reran 0 of 105 Bazel test targets, and `bazel-rust` took 1.2 minutes instead of 13.5. A README-only push reran 0 tests. A release-plz version bump reruns 2 of 119 test targets instead of 22.
