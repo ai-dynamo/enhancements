@@ -373,6 +373,8 @@ CI is much slower than it was. The median wall-clock time of a PR CI run in fron
 
 ## Method
 
+<!-- Agent note: the raw data and scripts behind this section's numbers and both charts are on keivenc-linux under /mnt/sda/keivenc/ci-buildtime-research/ (not in this repo). runs.jsonl holds one GitHub Actions run per line for the ci workflow, jobs/<run_id>.json holds that run's jobs, and prs.tsv and prs_fresh.tsv list PRs with created, merged, and closed times. analyze.py classifies runs (new PR, existing-PR push, main push, rerun) and computes wall-clock time. weekly.py writes weekly.json, and monthly.json holds the monthly table. combo_chart.py <end-date> <out.png> draws ci_summary_3up (use its venv/). fetch_all.sh and fetchjobs.sh refresh the data with gh api. The script that drew ci_build_time_weekly.png was not kept; redraw it from weekly.json. -->
+
 * Date range: first CI run on 2026-05-13 to 2026-12-05 (Pacific Time). Weeks start Monday.
 * Source: `gh api` on ai-dynamo/frontend-crates, read-only. All 16,288 workflow runs were listed. 3,378 of them are the `ci` workflow. I pulled the jobs for all 3,378. No sampling was used, so there is no seed.
 * Build time = last job `completed_at` minus first job `started_at` in a run. Queue time = job `started_at` minus job `created_at`, averaged per run, then the median across runs.
