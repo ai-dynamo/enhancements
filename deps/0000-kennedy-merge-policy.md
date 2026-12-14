@@ -130,13 +130,14 @@ Reopening a PR starts a new evaluation. Kennedy can count reviews that still app
 
 ### Who can request a merge?
 
-`KENNEDY_MERGE_ACTOR_POLICY` selects who can issue a standard `/merge` command. An eligible author can request a merge on their own PR. Other people must supply the approvals. Changing this setting never changes how many reviews the PR needs.
+We have several development paths for deciding who can request a standard merge. We can grant that permission through GitHub team membership or a contributor’s role in the project.
 
-- `nvidia-employees` is the proposed Phase 1 default. It uses the team in `KENNEDY_NVIDIA_EMPLOYEE_TEAM`.
 - `org-members` uses the `ai-dynamo/access-nvidian` team. GitHub organization membership alone is insufficient.
 - `project-members` uses the target project’s team. For Dynamo, this is `ai-dynamo/team-dynamo`, even for a PR from a fork.
 - `maintainers` allows any area maintainer, core maintainer or project leader.
 - `area-maintainers` requires authority over at least one affected area. The same rules for core maintainers and project leaders apply.
+
+Each deployment selects one policy with `KENNEDY_MERGE_ACTOR_POLICY`. An eligible author can issue `/merge` on their own PR. Other people must supply the required approvals under every policy.
 
 Kennedy includes members of child teams when it reads GitHub team membership. It rejects bots and denies team-based commands when it cannot read the required team. The `anyone` setting is invalid.
 
