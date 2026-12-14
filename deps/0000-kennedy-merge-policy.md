@@ -112,6 +112,8 @@ A push or role change can make the comment stale. Asking Kennedy to perform the 
 
 # Worked examples
 
+These examples use a simplified ownership map with just three areas (Runtime, Ops and Process). For a real PR, use [Dynamo’s current ownership map](https://github.com/ai-dynamo/dynamo/blob/main/.github/codeowners/areas.yaml) to identify every area responsible for each changed file.
+
 ## Who’s who
 
 Each example starts with these nine fictional contributors. Unless we name another author, Fred opens a PR from his fork. Only reviews from people other than the author count.
