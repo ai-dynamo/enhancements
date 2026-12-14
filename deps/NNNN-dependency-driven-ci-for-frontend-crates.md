@@ -80,7 +80,7 @@ The set of tests and checks **MUST** be the same as today when nothing is cached
 
 ### REQ 5 Minimal Workflow Changes
 
-After the first workflow change, tuning which jobs run **SHOULD** happen in repository scripts (`ci/bazel/ci.sh`), not in `.github/workflows`.
+After the first workflow change, tuning which jobs run **SHOULD** happen in repository scripts (`tools/bazel/ci.sh`), not in `.github/workflows`.
 
 # Proposal
 
@@ -116,10 +116,10 @@ This is a model, not a CI measurement. I replayed the 1,717 CI runs from the las
 
 | Step | What | Status |
 | -- | -- | -- |
-| 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `ci/bazel/ci.sh scope` hook so later changes are script-only | Green, waiting for approval |
+| 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `tools/bazel/ci.sh scope` hook so later changes are script-only | Green, waiting for approval |
 | 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Green, lands after #677 |
 | 3 | [frontend-crates#711](https://github.com/ai-dynamo/frontend-crates/pull/711), which absorbed #704: split v2 tests and conformance per parser family, make conformance reproducible from explicit inputs, and reuse a passing replay on repeat pushes (no Bazel changes) | Merged 2026-12-04 |
-| 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `ci/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
+| 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `tools/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
 | 5 | Conformance speedups: [frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710) rebalances the slow conformance shards (measured on CI: viewer shards 3.8-6.2 min and native-browser shards 3.1-4.5 min, down from 15.0-17.1 min), and [frontend-crates#739](https://github.com/ai-dynamo/frontend-crates/pull/739) fixes the post-merge capture job, whose last 8 runs failed after 114.8 to 155.5 min each | #710 merged 2026-12-02; #739 in progress. The graph-based conformance skip is ready locally, stacked on #678 |
 
 ## What doesn't change
@@ -233,7 +233,7 @@ flowchart LR
   push(["Push or PR update"]):::always
   setup["Runner start, checkout with LFS,<br/>cache restore, Bazel startup<br/>~1.0-2.0 min"]:::always
   prchecks["PR title + DCO sign-off checks<br/>~0.1 min"]:::always
-  scope["CI action: prepare<br/>ci/bazel/ci.sh scope asks Bazel<br/>which checks this push affects"]:::always
+  scope["CI action: prepare<br/>tools/bazel/ci.sh scope asks Bazel<br/>which checks this push affects"]:::always
   bazeljob["CI job: bazel-rust<br/>Rust tests, parity, rustfmt, clippy,<br/>cargo-deny, cargo-machete"]:::always
   confjob["CI job: conformance<br/>Python fixture checks, website build,<br/>browser checks"]:::always
   release["main only: release changed crates<br/>to crates.io (Cargo + release-plz)"]:::mainonly
@@ -306,7 +306,7 @@ flowchart LR
   classDef cached fill:#d4f0d4,stroke:#393,color:#000
 ```
 
-| What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel: tests run | Bazel: serial time | Bazel: parallel on CI |
+| What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel end state (estimate): tests run | Bazel end state (estimate): serial time | Bazel end state (estimate): parallel on CI |
 | -- | -- | -- | -- | -- | -- | -- | -- |
 | Docs only (`*.md`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | 0 | 0.0 min | 1.0-3.0 min |
 | One parser's code only (Nemotron) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150 | 1.0-2.0 min | 5.0-8.0 min |
@@ -332,10 +332,10 @@ Bazel only knows what the build files tell it. This is the list of files, what e
 | `MODULE.bazel` | Declares Bazel's own dependencies (rules_rust, rules_python) and points rules_rust's crate_universe at the existing `Cargo.toml` and `Cargo.lock`. | #677, #678 |
 | `MODULE.bazel.lock` | Generated record of the resolved external crates, so every machine resolves the same versions. The release job regenerates it with `bazel mod deps --lockfile_mode=update` before committing a version bump, and Bazel CI fails with that command when it's stale. | #677 |
 | `BUILD.bazel` in each crate folder | Declares the targets: one library, one test target per parser family (`parsers/v2/tests/<family>/`), the registry tests, and the shared-core tests. Crate links are generated from `cargo metadata`, with a CI check that fails on drift. The per-family source lists are hand-kept for now in `parsers/v2/families.bzl`, with a test that fails when a file is in no list. | #678, then the per-parser follow-up |
-| `ci/bazel/rust.bzl`, `ci/bazel/python.bzl` | Small macros the BUILD files call, so each crate is a few lines instead of a page. | #677, #678 |
-| `conformance/BUILD.bazel` | Declares each conformance family's inputs (`conformance/fixtures-unified-v2/families/<family>/`) and its checks, so Bazel knows what every conformance check reads. | Follow-up after #704 |
-| `ci/bazel/ci.sh` | What CI calls: `plan` installs Bazelisk and picks the cache key, `scope` asks Bazel which checks a push affects, `test` runs them. | #677, #678 |
-| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Runs `ci/bazel/ci.sh` in the `prepare` and `bazel-rust` jobs, adds the daily no-cache run on `main`, and syncs `MODULE.bazel.lock` in the release job. This is the one workflow change; later tuning happens in `ci/bazel/ci.sh`. | #677 |
+| `tools/bazel/rust.bzl`, `tools/bazel/python.bzl` | Small macros the BUILD files call, so each crate is a few lines instead of a page. | #677, #678 |
+| `conformance/BUILD.bazel` | Declares each conformance family's inputs (`conformance/fixtures-unified-v2/families/<family>/`) and its checks, so Bazel knows what every conformance check reads. | #678 |
+| `tools/bazel/ci.sh` | What CI calls: `plan` installs Bazelisk and picks the cache key, `scope` asks Bazel which checks a push affects, `test` runs them. | #677, #678 |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Runs `tools/bazel/ci.sh` in the `prepare` and `bazel-rust` jobs, adds the daily no-cache run on `main`, and syncs `MODULE.bazel.lock` in the release job. This is the one workflow change; later tuning happens in `tools/bazel/ci.sh`. | #677 |
 
 The code reorganization that makes per-parser targets possible landed first, with no Bazel in it: #711 (which absorbed #704) splits the v2 parser core into private modules, groups the v2 tests per family, and makes conformance read explicit inputs instead of calling git. #677 follows that layout: each `tests/<family>/main.rs` is its own Bazel test target, and a test fails if Bazel's list of explicit `[[test]]` targets drifts from `Cargo.toml`.
 
@@ -353,7 +353,7 @@ How a CI run uses these files:
    )
    ```
 
-4. **Decide what this push affects.** `ci/bazel/ci.sh scope` lists the files the push changed and asks Bazel `rdeps(//..., <changed files>)`: which targets depend on them. If no conformance target is affected, the conformance jobs are skipped. If Bazel can't answer, everything runs.
+4. **Decide what this push affects.** `tools/bazel/ci.sh scope` lists the files the push changed and asks Bazel `rdeps(//..., <changed files>)`: which targets depend on them. If no conformance target is affected, the conformance jobs are skipped. If Bazel can't answer, everything runs.
 5. **Run, reusing the cache.** `bazel test //...` hashes each target's inputs. When the hash matches a passing result in the cache restored from `main`, Bazel reuses it without running the test. Only targets whose inputs changed rerun.
 6. **Save the cache on `main`.** Pushes to `main` save the updated cache, so the next PR starts warm.
 
