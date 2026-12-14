@@ -6,87 +6,131 @@
 
 **Category**: Process
 
-## Contents
+# Summary
 
-- [Summary](#summary)
+Dynamo is becoming a community-managed project. Contributors outside NVIDIA who demonstrate leadership in an area will be able to approve work in that area or request changes.
+
+We propose two paths for merging pull requests (PRs) into `main` in `ai-dynamo/dynamo`. Reviewers use GitHub for both. Only Kennedy, a GitHub App, performs the squash merge.
+
+| Path | When to use it | Who can request it? |
+| --- | --- | --- |
+| [Standard](#the-standard-path) · `/merge <sha>` | Use this for routine changes and urgent fixes that have the required reviews and pass continuous integration (CI). | In Phase 1, any verified NVIDIA employee, including the author. |
+| [Urgent](#the-urgent-path) · `/force-merge <sha> <reason>` | Waiting for a specific review or CI job puts a release or service recovery at risk. This path is off by default. | An authorized NVIDIA release manager or project leader who did not author the PR. A different employee must approve. |
+
+If a standard request fails, Kennedy explains the blocker. Only a new, explicit emergency command can request an exception.
+
+<details>
+<summary>Contents</summary>
+
 - [Motivation](#motivation)
 - [Proposal](#proposal)
-  - [Who needs to approve?](#who-needs-to-approve)
-  - [How do I get my PR merged?](#how-do-i-get-my-pr-merged)
-  - [How Kennedy chooses reviewers](#how-kennedy-chooses-reviewers)
+  - [The standard path](#the-standard-path)
+    - [Who needs to approve?](#who-needs-to-approve)
+    - [How do I get my PR merged?](#how-do-i-get-my-pr-merged)
+    - [How Kennedy chooses reviewers](#how-kennedy-chooses-reviewers)
+    - [How a PR becomes mergeable](#how-a-pr-becomes-mergeable)
+    - [What sends a PR back?](#what-sends-a-pr-back)
+    - [Who can request a merge?](#who-can-request-a-merge)
+    - [What happens during a merge?](#what-happens-during-a-merge)
+  - [The urgent path](#the-urgent-path)
+    - [Who can request an exception?](#who-can-request-an-exception)
+    - [What can Kennedy waive?](#what-can-kennedy-waive)
+    - [What does Kennedy record?](#what-does-kennedy-record)
   - [Table of changes](#table-of-changes)
-  - [Who can request a merge?](#who-can-request-a-merge)
   - [Rollout](#rollout)
 - [Alternate Solutions](#alternate-solutions)
 - [Worked examples](#worked-examples)
   - [Who’s who](#whos-who)
+  - [The same fix from two branches](#the-same-fix-from-two-branches)
   - [A pull request from a fork](#a-pull-request-from-a-fork)
   - [Who can ask Kennedy to merge the same PR?](#who-can-ask-kennedy-to-merge-the-same-pr)
   - [Which reviews count?](#which-reviews-count)
   - [Which areas need a maintainer?](#which-areas-need-a-maintainer)
   - [What can change after approval?](#what-can-change-after-approval)
   - [Why did the PR fail to merge?](#why-did-the-pr-fail-to-merge)
+  - [When can an emergency merge proceed?](#when-can-an-emergency-merge-proceed)
   - [Who gets a review request?](#who-gets-a-review-request)
   - [What if GitHub does not confirm the merge?](#what-if-github-does-not-confirm-the-merge)
 - [References](#references)
 
-# Summary
-
-Dynamo is becoming a community-managed project. Contributors outside NVIDIA who demonstrate leadership in an area will be able to approve work in that area or request changes.
-
-We propose using Kennedy, a GitHub App, to enforce those decisions on pull requests (PRs) in `ai-dynamo/dynamo`. Reviewers still use GitHub. In Phase 1, a verified NVIDIA employee posts `/merge <sha>` on the PR. Only Kennedy can squash and merge into `main`.
+</details>
 
 # Motivation
 
 NVIDIA manages the repository. Its internal controls limit who can write to it. [GitHub requires code owners to have write access](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) to the repository. We need a way for an external maintainer’s review to count without granting them that access.
 
-Consider a change to `deploy/operator/Dockerfile`. Operator and Ops share that file. Today, either team can satisfy GitHub’s code owner rule. We want both areas to have a say. Authors need to see whose approval they still need.
+Consider a change to `deploy/operator/Dockerfile`. Operator and Ops share that file. Today, either team can satisfy GitHub’s code owner rule. We want both areas to have a say. Authors need to see whose approval is missing.
+
+Now suppose the same file needs a fix to restore service during a release freeze. The Ops maintainer is unavailable and the CI runners are down. We need a way to act quickly while recording who reviewed the change, who authorized it and which requirements they waived.
 
 # Proposal
 
-## Who needs to approve?
+Kennedy handles merges into `main`. It ignores PRs targeting `release/*`, including queries and merge commands. Other target branches are ineligible.
 
-Two different people must approve the latest commit. Each must be a maintainer or a designated reviewer for at least one affected area. The author and bots cannot supply either approval. An open request for changes blocks the merge even when two people approve.
+Both paths require the Developer Certificate of Origin (DCO) App, ID `1861`, to report `success` on the current commit. Skipped or neutral DCO results and results from another App with the same name block the merge.
 
-Every affected area needs a maintainer’s approval. One person can cover several areas. An area reviewer can supply the second approval once maintainers cover all areas.
+## The standard path
 
-An NVIDIA employee other than the author must also approve that commit. If one of the two reviewers is an employee, two reviews can be enough. If both reviewers are external, ask an employee for a third review.
+An employee opens a PR from a branch in Dynamo. Another employee who maintains every affected area approves the latest commit. Once CI passes, the author posts `/merge 7ad316bf`. Kennedy squashes the reviewed commit and replies with the merge commit ID. The same change from a fork needs a second qualifying reviewer.
 
-For the Dockerfile, an Operator maintainer and an Ops maintainer can cover both areas. If either is an employee, those two approvals are enough.
+### Who needs to approve?
 
-## How do I get my PR merged?
+Kennedy uses the author and the source branch to set the minimum for a standard merge. A qualifying reviewer is a maintainer or designated reviewer for at least one affected area. Only approvals on the latest PR commit count.
+
+| Who opened the PR? | Where is the source branch? | Minimum qualifying reviewers |
+| --- | --- | --- |
+| A verified NVIDIA employee | In the same repository as the target branch | 1 |
+| Anyone, including an NVIDIA employee | In a fork | 2 |
+| An external contributor, bot or unverified author | In the target repository | 2 |
+| Anyone | GitHub cannot establish the source repository | 2 |
+
+Kennedy compares GitHub’s numeric repository IDs and looks up the human author in the configured employee team. Organization membership alone cannot lower the minimum. If Kennedy cannot read the employee team, it blocks the merge.
+
+Three rules apply at either minimum.
+
+- A maintainer must approve for each affected area. One person can cover several areas. A designated area reviewer counts toward the minimum but cannot supply maintainer coverage.
+- An NVIDIA employee other than the author must explicitly approve the latest commit. That person can also supply an area review.
+- Each person counts once. Kennedy uses the latest approval, request for changes or dismissal from each human reviewer. An outstanding request for changes blocks the merge. The author and bots cannot supply approvals.
+
+For the shared Dockerfile, one employee who maintains both Operator and Ops can approve a same-repository PR from another employee. If the author opens the identical change from a fork, a second qualifying reviewer must approve. If both qualifying reviewers are external, a third person must supply the employee review.
+
+### How do I get my PR merged?
 
 1. Mark the PR ready for review. Kennedy requests reviewers for the files you changed.
-2. Post `/mergeable?` in a new PR comment. Kennedy lists the approvals that count and any remaining blockers. Anyone who can comment can ask.
-3. Resolve outstanding review threads. Wait for required CI to pass. If you push a fix, ask reviewers to approve the new commit.
+2. Post `/mergeable?` in a new PR comment. Anyone who can comment can ask. Kennedy’s signed status shows the minimum, the reviewers who count and any remaining blockers.
+3. Resolve outstanding review threads. Wait for required CI and DCO to pass. If you push a fix, ask reviewers to approve the new commit.
 4. Ask a verified employee to post `/merge <sha>` as a new comment. Replace `<sha>` with the latest commit ID or a prefix of 8 to 40 hexadecimal characters. If the ID starts with `7ad316bf`, post `/merge 7ad316bf` by itself.
 5. Read Kennedy’s reply. It gives the squash commit ID on success or explains what blocked the merge. After you fix a blocker, post a new command for the current commit.
 
-## How Kennedy chooses reviewers
+For required checks other than DCO, Kennedy accepts a completed result of `success`, `neutral` or `skipped`. If GitHub specifies which App must report a result, only that App’s result counts.
+
+### How Kennedy chooses reviewers
 
 An area is a set of files with shared maintainers. Kennedy reads `.github/codeowners/areas.yaml` and the root `contributors.yaml` from the same commit on `main`. It requests reviews from the affected teams, named maintainers and area reviewers. It uses current team membership to decide whose reviews count. For a rename, both paths matter. For a deletion, the old path matters.
 
 A core maintainer covers all areas except Ops and Process. A project leader covers all areas. Trusted contributor status alone does not qualify someone to review an area.
 
-## Table of changes
+### How a PR becomes mergeable
 
-As of December 13, 2026, Kennedy logs decisions for Dynamo. GitHub enforces the rules in the middle column. The last column describes Phase 1.
+Reviews and CI can finish in either order. Follow a row to the right when CI passes. Follow a column down when someone approves. The outside arrows show how one approval can complete all outstanding review requirements.
 
-| Policy | Dynamo main today | Proposed Kennedy policy |
-| --- | --- | --- |
-| Minimum approvals | GitHub requires one approval and a code owner review. One code owner can satisfy both. Unattributed Copilot PRs need an extra approval. | Two people who maintain or review an affected area must approve the latest commit. Each person counts once. Kennedy excludes the author and bots. |
-| Area ownership | GitHub requests reviews from the generated `CODEOWNERS` file. It requires write access even for an external co-owner’s review to count. | Kennedy uses `areas.yaml`, `contributors.yaml` and current team membership. Maintainer approvals must cover every affected area. |
-| Shared file example | An Operator or Ops owner can approve a change to `deploy/operator/Dockerfile`. | Both areas need a maintainer’s approval. One person can cover both, but a second qualified person still needs to approve. |
-| Employee approval | Dynamo limits merge access to NVIDIA employees. The person merging can rely on another code owner’s approval. GitHub has no separate employee review rule. | An employee other than the author must approve in GitHub. A qualified employee can also count toward the two area reviews. |
-| New commits | GitHub can retain earlier approvals after a push. The rules allow a merge without approval of the latest push. | Every new commit requires fresh approvals and a new command. An employee push or Update branch action supplies no review. |
-| Who can merge | Users with write access can merge. Branch rules also list who can bypass them. | Only the Kennedy App can merge. In Phase 1, a verified employee can request the merge, even on their own PR. |
-| How to merge | Once the rules pass, select Squash and merge in GitHub and confirm. | Post `/merge <sha>` in a new PR comment. Kennedy checks the latest commit, reviews and permissions before it squashes. |
-| Role removal | GitHub uses repository permissions and the base branch’s `CODEOWNERS` file. | Kennedy reads current roles again before merging. If a person loses their only qualifying role, their review or command stops counting. |
-| CI and conflicts | GitHub requires eight status checks, resolved review threads and a conflict-free PR. On a fork, `/ok to test <sha>` can start CI. | Use `/mergeable?` to refresh the status. Kennedy blocks a merge if GitHub reports a conflict or a required check is pending or failing. |
+![PR state diagram. Opening a PR starts it in Blocked. Clean CI and Approved can arrive in either order. Once both hold and GitHub permits the merge, a valid command starts the merge.](./kennedy-merge-policy/review-and-ci.svg)
 
-## Who can request a merge?
+“Awaiting NVIDIAN” means the PR meets the area and reviewer requirements but still needs a non-author employee’s approval. “Approved” means all review requirements pass. The PR becomes “Mergeable” when required CI, DCO and the other GitHub rules also pass. It waits there until someone requests the merge.
 
-Each deployment uses one policy. The policy governs who can post a valid `/merge` command. Authors who qualify can request a merge for their own PR. Other people must supply the same approvals in every mode.
+### What sends a PR back?
+
+These transitions apply before Kennedy sends the squash request. Several conditions can block a PR at once. Rerunning a failed job preserves valid reviews on the same commit. Pushing a fix requires fresh approvals and CI. An active request for changes stays open until the reviewer approves or someone with permission dismisses it.
+
+![Interruptions and recovery. A push resets review and CI. Change requests, failed checks, lost roles, drafts, conflicts and closed PRs each have a specific route back.](./kennedy-merge-policy/interruptions.svg)
+
+Anyone who can comment can refresh the decision with `/mergeable?`. A push to `main` also triggers a fresh decision for open PRs targeting it. A membership change can happen without a push. Kennedy reads current membership again when it evaluates a command.
+
+Reopening a PR starts a new evaluation. Kennedy can count reviews that still apply to the current commit. A previous command cannot start another merge.
+
+### Who can request a merge?
+
+`KENNEDY_MERGE_ACTOR_POLICY` selects who can issue a standard `/merge` command. An eligible author can request a merge on their own PR. Other people must supply the approvals. Changing this setting never changes how many reviews the PR needs.
 
 - `nvidia-employees` is the proposed Phase 1 default. It uses the team in `KENNEDY_NVIDIA_EMPLOYEE_TEAM`.
 - `org-members` uses the `ai-dynamo/access-nvidian` team. GitHub organization membership alone is insufficient.
@@ -94,11 +138,93 @@ Each deployment uses one policy. The policy governs who can post a valid `/merge
 - `maintainers` allows any area maintainer, core maintainer or project leader.
 - `area-maintainers` requires authority over at least one affected area. The same rules for core maintainers and project leaders apply.
 
+Kennedy includes members of child teams when it reads GitHub team membership. It rejects bots and denies team-based commands when it cannot read the required team. The `anyone` setting is invalid.
+
+### What happens during a merge?
+
+Kennedy checks the requester’s identity, the commit ID and the PR requirements again. A stale SHA or an unauthorized request can fail even when the PR itself is ready.
+
+![Standard merge state diagram. An authorized /merge starts final validation. Changed evidence stops the attempt. A lost response leads to a GitHub lookup and a confirmed result.](./kennedy-merge-policy/merge-in-process.svg)
+
+GitHub compares the full PR commit ID when it accepts the squash. A role or policy can change after Kennedy’s last read. Once Kennedy sends the request, it must learn the result from GitHub. Retrying a status lookup or a confirmation comment never repeats the squash.
+
+## The urgent path
+
+Emergency merges are off by default. For the Dockerfile fix, the release manager first determines whether service can wait for the Ops review and CI runners. If waiting prolongs the outage and the project permits those exceptions, the release manager can request them on the PR.
+
+### Who can request an exception?
+
+The requester must be an NVIDIA employee in the target GitHub organization and someone other than the PR author. They must belong to a configured emergency team or be a project leader listed in `contributors.yaml` on `main`.
+
+A different NVIDIA employee must approve the PR. The author cannot supply that approval. The employee reviewer can also supply the qualifying area review.
+
+Post a new, one-line PR comment in the form `/force-merge <sha> <reason>`. Use 8 to 40 hexadecimal characters from the current commit ID. Include a ticket, incident or issue reference in the public reason. Keep the entire comment within 512 UTF-8 bytes.
+
+```text
+/force-merge 7ad316bf INC1234 Restore service while the CI runners are offline
+```
+
+![Emergency merge state diagram. Kennedy validates the requester, reason, independent review and permitted exceptions. A signed audit write precedes any squash. Denials and uncertain outcomes have separate exits.](./kennedy-merge-policy/force-merge.svg)
+
+### What can Kennedy waive?
+
+Kennedy evaluates each blocker against the project’s exception policy. If even one blocker falls outside it, the PR stays open.
+
+| What is blocking the PR? | When can Kennedy grant an exception? |
+| --- | --- |
+| A second qualifying review is missing | At least one qualifying review must remain. The independent employee can supply that review or approve separately. |
+| An area lacks maintainer approval | An eligible maintainer or designated area reviewer must still approve a changed area. The exception can include Ops or Process. Every file must have a known owner. |
+| A mechanical rebase or branch update changed the SHA | With CI passing, Kennedy can reuse an independent employee review only after proving the patch is identical. It compares paths, file modes and Git object IDs against each revision’s merge base. |
+| Required CI failed, stalled or never reported | Every affected check must appear by exact name in the configured list. The independent employee must approve the current commit, even if a review exception also applies. |
+
+Kennedy still requires a successful DCO result, an open PR ready for review, known ownership and a conflict-free merge. An active request for changes, missing required evidence or an unexplained GitHub block stops the attempt.
+
+### What does Kennedy record?
+
+Kennedy rechecks the PR, the employee reviewer and the requester’s authority. Before it asks GitHub to squash, Kennedy signs the audit record, saves it to persistent storage and logs a warning. If the write or sync fails, Kennedy stops.
+
+The signed reply and PR status identify the requester, independent reviewer, reason, commit, decision, evidence digest and exceptions. If the response is lost, Kennedy reads the outcome from GitHub without sending a second squash request.
+
+## Table of changes
+
+The middle column describes Dynamo’s GitHub rules as of December 14, 2026. The last column describes the proposed rollout on `main`. Emergency merges require separate activation.
+
+| Policy | Dynamo main today | Proposed Kennedy policy |
+| --- | --- | --- |
+| Minimum approvals | GitHub requires one approval and a code owner review. One code owner can satisfy both. Unattributed Copilot PRs need an extra approval. | Standard merges require one qualifying reviewer for an employee’s branch in the same repository. All other PRs need two. |
+| Area ownership | GitHub requests reviews from the generated `CODEOWNERS` file. It requires write access even for an external co-owner’s review to count. | Kennedy uses `areas.yaml`, `contributors.yaml` and current team membership. Maintainer approvals must cover every affected area. |
+| Shared file example | An Operator or Ops owner can approve a change to `deploy/operator/Dockerfile`. | Maintainers must cover both areas. One employee can cover both, subject to the PR’s minimum reviewer count. |
+| Employee approval | Dynamo limits merge access to NVIDIA employees. The person merging can rely on another code owner’s approval. GitHub has no separate employee review rule. | An employee other than the author must approve. That approval can also count toward the minimum. |
+| New commits | GitHub can retain earlier approvals after a push. The rules allow a merge without approval of the latest push. | Standard merges need fresh approvals and a new command. An employee push or Update branch action supplies no review. |
+| Who can merge | Users with write access can merge. Branch rules also list who can bypass them. | Only Kennedy can merge. In Phase 1, a verified employee can request a standard merge, even on their own PR. |
+| How to merge | Once the rules pass, select Squash and merge in GitHub and confirm. | Post `/merge <sha>` in a new PR comment. Kennedy checks the latest commit, reviews and permissions before it squashes. |
+| Role removal | GitHub uses repository permissions and the base branch’s `CODEOWNERS` file. | Kennedy rechecks the author, reviewers and requester. Losing employee status as the author can raise the minimum from one to two. |
+| CI and conflicts | GitHub requires eight status checks, resolved review threads and a conflict-free PR. On a fork, `/ok to test <sha>` can start CI. | Standard merges require passing checks. Both commands require a conflict-free PR and a successful DCO check from GitHub App `1861`. |
+| Emergency merges | GitHub rulesets specify which users and teams can bypass each rule. | The optional `/force-merge` command requires a reason, a separate employee reviewer and a signed record of any exceptions. |
+
 ## Rollout
 
-First, map existing owners to contributor roles. Connect the employee team to a directory that tracks current employees. In staging, we need to demonstrate that a valid command merges the reviewed commit and a manual merge fails.
+### Standard merges
+
+Map existing owners to contributor roles. Connect the employee team to a directory that tracks current employees. In staging, demonstrate that a valid command merges the reviewed commit and a manual merge fails.
 
 Only the Kennedy App can update `main` under the proposed rules. Both the organization and the repository require a code owner review. We need to replace both requirements with Kennedy’s area reviews. We also need to adapt the CI job that checks the generated `CODEOWNERS` file. GitHub will still enforce required CI, review thread resolution and squash merges.
+
+### Manual trials
+
+The governance repository keeps the walkthrough, driver and tester assignments together in `kennedy/tests/manual/`. The staging repository holds the sample files and the actual ownership policy. Run `python3 kennedy/tests/manual/trials.py plan C01` from a governance checkout to preview the first case offline.
+
+Use `--config <file>` before the command to substitute logins, area labels and expected reviewers for a run. Kennedy still reads the target branch and live GitHub teams. The driver can open or reuse a staging PR, inspect it and preview cleanup. Testers submit their own reviews and commands.
+
+The 37 manual variants exercise `area-maintainers`. Also test the Phase 1 default with an employee branch and an employee fork. One employee maintainer can satisfy the first PR while the fork needs a second person.
+
+### Emergency activation
+
+Keep `KENNEDY_FORCE_MERGE_TEAMS` empty until the project approves the emergency policy. An empty team list disables the command for everyone, including project leaders. For Dynamo, the proposed team is `ai-dynamo/release-managers`. An empty `KENNEDY_FORCE_MERGE_CI_CHECKS` list disables CI exceptions.
+
+GitHub grants bypass rights across an entire ruleset. Put the approved CI checks in a separate ruleset before granting Kennedy a bypass. Keep DCO and the other protections outside that ruleset. Scope the update restriction to `main`.
+
+Test both commands in staging with a failing check on the approved list. The standard request must stop. A qualified emergency request can proceed. Repeat with a failed DCO check. Both commands must stop. Test recovery from an audit backup and make sure that each emergency attempt triggers an alert.
 
 # Alternate Solutions
 
@@ -125,7 +251,7 @@ Each example starts with these nine fictional contributors. Unless we name anoth
 | Charles | No | Area reviewer | One Runtime review. Runtime still needs a maintainer. | Neither |
 | Diane | No | Area reviewer | One Runtime review. Runtime still needs a maintainer. | Neither |
 | Eric | No | Core maintainer | Maintainer approval for Runtime. His role excludes Ops and Process. | Neither |
-| Fred | No | Trusted contributor | No assigned area. His review cannot count toward the required two. | Neither |
+| Fred | No | Trusted contributor | No assigned area. His review cannot count toward the minimum. | Neither |
 | Grace | Yes | No area role | Employee approval only. | Access and Project |
 | Heidi | Yes | Maintainer | Runtime and Process through their area teams. Her approval also counts as an employee review. | Access and Project |
 | Ivy | Yes | Project leader | Every area, including Ops and Process. Her approval also counts as an employee review. | Access |
@@ -136,7 +262,27 @@ Access means `ai-dynamo/access-nvidian`. Project means `ai-dynamo/team-dynamo`. 
 
 ### Who can ask Kennedy to merge?
 
-In Phase 1, Grace, Heidi and Ivy can request a merge. For examples that use `area-maintainers`, Alice, Eric, Heidi and Ivy can request a merge on a Runtime PR. Bob can request one if the PR also touches Ops.
+In Phase 1, Grace, Heidi and Ivy can request a standard merge. For examples that use `area-maintainers`, Alice, Eric, Heidi and Ivy can request a merge on a Runtime PR. Bob can request one if the PR also touches Ops.
+
+## The same fix from two branches
+
+Grace works for NVIDIA. Heidi also works for NVIDIA and maintains Runtime. In each example, Heidi approves the latest commit of a Runtime fix. Assume DCO, CI and the other GitHub rules pass.
+
+| Where does the fix come from? | What does Kennedy report? |
+| --- | --- |
+| Grace opens a branch in the Dynamo repository. | One qualifying reviewer required. Heidi covers Runtime and supplies the employee review. Grace can request the merge under Phase 1. |
+| Grace submits the same change from her fork. | Two qualifying reviewers required. Charles can approve as a Runtime reviewer to complete the reviews. |
+| GitHub reports a same-repository branch but Kennedy cannot verify the author as an employee. | Two qualifying reviewers required. A branch in Dynamo alone cannot give an external author the lower minimum. |
+
+### One qualifying review can still leave a gap
+
+Grace opens a same-repository PR. Alice approves as the external Runtime maintainer. The minimum and Runtime coverage are complete, but the PR still needs an employee review. Ivy can supply it. If Heidi approves first, her approval alone meets all three requirements.
+
+Now change a file shared by Runtime and Ops. Heidi approves. The minimum is one, but Heidi cannot cover Ops. Bob can approve as the Ops maintainer. If a required job fails, the standard merge still waits for CI.
+
+### The author leaves the employee team
+
+Heidi approves Grace’s same-repository Runtime change. Before Kennedy sends the squash, Grace loses employee membership. The minimum rises to two. Charles can supply the second review. Under Phase 1, Heidi or Ivy can then request the merge.
 
 ## A pull request from a fork
 
@@ -152,7 +298,7 @@ Charles, an external Runtime reviewer, approves instead of Heidi. Alice supplies
 
 ### Can the author request the merge?
 
-Grace opens her own Runtime PR. Alice, the Runtime maintainer, and Eric, the core maintainer, approve it. Both are external. Grace can request a merge as an employee, but she cannot approve her own PR. Heidi can supply the missing employee approval. Grace can then post `/merge` with the latest commit ID.
+Grace opens a Runtime PR from her fork. Alice, the Runtime maintainer, and Eric, the core maintainer, approve it. Both are external. Grace can request a merge as an employee, but she cannot approve her own PR. Heidi can supply the missing employee approval. Grace can then post `/merge` with the latest commit ID.
 
 ### What does a thumbs up mean?
 
@@ -188,7 +334,7 @@ Alice and Heidi approve. GitHub cannot return the employee team, so Kennedy cann
 
 ## Which reviews count?
 
-The remaining examples use `area-maintainers`. Alice can now request a merge for Runtime because she maintains it. Under Phase 1, a verified NVIDIA employee must send that command. The review requirements stay the same.
+The following standard merge examples use `area-maintainers`. Alice can request a merge for Runtime because she maintains it. Under Phase 1, a verified NVIDIA employee must send that command. The author and source branch still determine the minimum.
 
 ### Two ways to approve Fred’s fix
 
@@ -252,7 +398,7 @@ Fred pushes a new commit, `92ce45ab`. Alice and Heidi approve it. Alice uses the
 
 ### An employee pushes to someone else’s branch
 
-Ivy, an NVIDIA employee, opens a Runtime PR. Grace, another employee, approves it and then pushes a fix. Alice and Charles approve the fix. Their reviews cover Runtime, but Grace’s earlier approval belongs to the old commit. Grace can approve again because Ivy is the author. Alice can then request the merge.
+Ivy, an NVIDIA employee, opens a Runtime PR from a branch in Dynamo. Grace, another employee, approves it and then pushes a fix. Alice and Charles approve the fix. Their reviews cover Runtime, but Grace’s earlier approval belongs to the old commit. Grace can approve again because Ivy is the author. Alice can then request the merge.
 
 ### Someone clicks Update branch
 
@@ -276,7 +422,7 @@ Fred proposes adding Grace as a Process maintainer in `contributors.yaml`. Heidi
 
 ### The contributor list changes after a review
 
-Alice approves a Runtime fix. An update to `contributors.yaml` on `main` removes her only maintainer role. Kennedy now needs a replacement reviewer. Heidi can still approve for Runtime through her GitHub team, even if her name is absent from `contributors.yaml`. Removing the author’s role alone does not disqualify the PR.
+Alice approves Fred’s Runtime fix. An update to `contributors.yaml` on `main` removes her only maintainer role. Kennedy now needs a replacement reviewer. Heidi can still approve for Runtime through her GitHub team, even if her name is absent from `contributors.yaml`. Removing Fred’s trusted contributor role alone leaves the PR eligible if all other rules pass.
 
 ## Why did the PR fail to merge?
 
@@ -292,13 +438,13 @@ Fred converts an approved PR to a draft. Kennedy declines the command. Mark the 
 
 Another change lands on `main` after the reviews. GitHub reports a conflict. Resolve it on the PR branch and ask for reviews of the resulting commit. Use that commit’s SHA in the next command.
 
-### The PR closed or changed its target
+### The PR closed, reopened or changed its target
 
-An approved PR closes before Alice comments. Kennedy leaves it closed. On a different PR, Fred changes the target from `main` to a test branch. Kennedy declines because this policy applies only to `main`.
+Fred closes his PR before Alice comments. Kennedy leaves it closed. Fred reopens it. Kennedy checks which reviews and CI results still apply. Alice must post a new command. If Fred instead targets `release/1.8.0`, Kennedy ignores the PR and its commands. A different target such as `scratch` is ineligible.
 
 ### CI passed, but nobody posted a valid command
 
-A green run, an approval and `/mergeable?` can all update status. Each merge requires a new command. Kennedy ignores edits to old comments, `/force-merge 7ad316bf` and `/merge 7ad316bf please`. Post `/merge 7ad316bf` by itself in a new comment.
+A green run, an approval and `/mergeable?` can all update status. Each merge requires a new command. Editing an old comment or adding “please” to `/merge 7ad316bf` cannot start a merge. Post `/merge 7ad316bf` by itself in a new comment.
 
 ### The PR is ready, but the commenter lacks permission
 
@@ -307,6 +453,34 @@ Diane opens a Runtime PR. Alice and Heidi approve. Grace can refresh the status.
 ### Kennedy says “would merge”
 
 The repository allows preview comments only. Alice sends a valid command and Kennedy reports a passing evaluation. The PR stays open. Even a thumbs up on a preview means only that the request passed evaluation.
+
+## When can an emergency merge proceed?
+
+For these examples only, the project enables emergency merges. Grace is a release manager on the configured team. Ivy is the project leader. Both are NVIDIA employees and organization members. Fred opens the PR from his fork.
+
+### One area review and a CI outage
+
+Fred changes a file shared by Runtime and Ops. Heidi approves the latest commit. She covers Runtime and supplies the independent employee review. The Ops maintainer is unavailable, and a runner outage blocks `pre-merge-status-check`. The DCO App reports success.
+
+A standard `/merge` fails. If the project allows an exception for that exact CI check, Grace can post this command.
+
+```text
+/force-merge 7ad316bf INC1234 Restore service during the runner outage
+```
+
+Kennedy records the missing second review, the missing Ops approval and the named CI check as exceptions. If another required job fails outside the approved list, Kennedy stops.
+
+### A release manager approved the change
+
+Grace approves Fred’s change and then sends the emergency command herself. Her own approval cannot provide the independent employee review for her command. Heidi can approve the current commit as a Runtime maintainer and employee. If Grace authored the PR, only another authorized person such as Ivy can request the emergency merge.
+
+### A branch update changes the SHA
+
+Heidi approves Fred’s Runtime change. An update from `main` changes the commit ID but leaves the patch identical. With passing CI, Kennedy can use Heidi’s earlier approval for a review exception after comparing both patches. A change to the patch or a request to waive CI requires a fresh employee approval.
+
+### A required protection fails
+
+A skipped DCO check, an open change request or a merge conflict stops the attempt. So does a missing incident or issue reference. If the audit file cannot record the attempt, Kennedy stops before contacting GitHub to squash.
 
 ## Who gets a review request?
 

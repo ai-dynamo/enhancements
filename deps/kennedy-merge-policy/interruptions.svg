@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="858" viewBox="0 0 1000 858" role="img" aria-labelledby="title desc">
+  <title id="title">Standard path · Interruptions and recovery</title>
+  <desc id="desc">Before the squash, a change can interrupt any open state. Read each row from the event through its blocker to the action that allows a new evaluation. A closed PR can reopen. A merged PR is final.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 9 4.5 0 9Z" fill="#465c71"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; font-size: 17px; text-anchor: middle; fill: #233b50; }
+      .heading { font-size: 22px; font-weight: bold; text-anchor: start; }
+      .title { font-size: 20px; font-weight: bold; }
+      .detail { font-size: 16px; fill: #41576b; }
+      .event { font-size: 16px; font-weight: bold; }
+      .command { font-family: 'Courier New', monospace; font-size: 17px; font-weight: bold; }
+      .edge { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; marker-end: url(#arrow); }
+      .rail { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; }
+      .state { fill: #ecf4ff; stroke: #7097c4; stroke-width: 1.6; }
+      .wait { fill: #fff5dd; stroke: #bb8328; stroke-width: 1.6; }
+      .stop { fill: #fff0eb; stroke: #c26b54; stroke-width: 1.6; }
+      .pass { fill: #e5f6ef; stroke: #338368; stroke-width: 1.6; }
+      .neutral { fill: #f1f4f7; stroke: #8a9baa; stroke-width: 1.6; }
+      .write { fill: #f1edff; stroke: #8c7cbc; stroke-width: 1.6; }
+    </style>
+  </defs>
+  <rect width="1000" height="858" fill="#ffffff"/>
+  <text class="heading" x="28" y="38">Standard path · Interruptions and recovery</text>
+  <path d="M28 56 H972" stroke="#d3dde6"/>
+  <rect class="state" x="27" y="76" width="391" height="54" rx="11"/>
+  <text class="title" x="222" y="110">Any open PR before the squash</text>
+  <text class="detail" x="968" y="108" style="text-anchor:end">Read each row from left to right.</text>
+
+  <!-- Branch rail on the left, return rail on the right. -->
+  <path class="rail" d="M47 130 V702"/>
+  <path class="rail" d="M953 209 V778 Q953 790 941 790 H901"/>
+  <text class="event" x="211" y="168">Event</text>
+  <text class="event" x="500" y="168">PR state</text>
+  <text class="event" x="788" y="168">Action that clears this blocker</text>
+
+  <circle cx="47" cy="209" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 209 H373"/>
+  <rect class="neutral" x="375" y="183" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="216">Blocked</text>
+  <text x="210" y="201">New commit or Update branch</text>
+  <text x="789" y="201">Get new reviews and CI results</text>
+  <path class="edge" d="M625 209 H951"/>
+
+  <circle cx="47" cy="279" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 279 H373"/>
+  <rect class="wait" x="375" y="253" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="286">Partially approved</text>
+  <text x="210" y="271">One of two required reviews is lost</text>
+  <text x="789" y="271">Replace the missing area review</text>
+  <path class="edge" d="M625 279 H951"/>
+
+  <circle cx="47" cy="349" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 349 H373"/>
+  <rect class="wait" x="375" y="323" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="356">Awaiting NVIDIAN</text>
+  <text x="210" y="341">Only the employee review is lost</text>
+  <text x="789" y="341">A non-author employee approves</text>
+  <path class="edge" d="M625 349 H951"/>
+
+  <circle cx="47" cy="419" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 419 H373"/>
+  <rect class="stop" x="375" y="393" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="426">Changes requested</text>
+  <text x="210" y="411">A reviewer requests changes</text>
+  <text x="789" y="411">That reviewer approves or someone</text>
+  <text x="789" y="441">dismisses the request</text>
+  <path class="edge" d="M625 419 H951"/>
+
+  <circle cx="47" cy="489" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 489 H373"/>
+  <rect class="stop" x="375" y="463" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="496">CI failed</text>
+  <text x="210" y="481">A required check fails</text>
+  <text x="789" y="481">Fix or rerun the check until it passes</text>
+  <path class="edge" d="M625 489 H951"/>
+
+  <circle cx="47" cy="559" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 559 H373"/>
+  <rect class="stop" x="375" y="533" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="566">Merge conflict</text>
+  <text x="210" y="551">GitHub detects a conflict</text>
+  <text x="789" y="551">Resolve it and review the new commit</text>
+  <path class="edge" d="M625 559 H951"/>
+
+  <circle cx="47" cy="629" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 629 H373"/>
+  <rect class="neutral" x="375" y="603" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="636">Draft</text>
+  <text x="210" y="621">Author converts the PR to draft</text>
+  <text x="789" y="621">Mark ready for review</text>
+  <path class="edge" d="M625 629 H951"/>
+
+  <circle cx="47" cy="699" r="4" fill="#465c71"/>
+  <path class="edge" d="M47 699 H373"/>
+  <rect class="neutral" x="375" y="673" width="250" height="52" rx="10"/>
+  <text class="title" x="500" y="706">Closed without merge</text>
+  <text x="210" y="691">Someone closes the PR</text>
+  <text x="789" y="691">Reopen the PR</text>
+  <path class="edge" d="M625 699 H951"/>
+
+  <path class="edge" d="M901 790 H884"/>
+  <rect class="state" x="502" y="757" width="380" height="66" rx="11"/>
+  <text class="title" x="692" y="785">Recheck the current commit</text>
+  <text class="detail" x="692" y="808">Count only reviews and checks that still apply.</text>
+  <path class="edge" d="M502 790 H309"/>
+  <text x="404" y="780">Apply all rules</text>
+  <rect class="neutral" x="27" y="757" width="280" height="66" rx="11"/>
+  <text class="title" x="167" y="785">Updated PR state</text>
+  <text class="detail" x="167" y="808">Blocked, in review or mergeable</text>
+</svg>

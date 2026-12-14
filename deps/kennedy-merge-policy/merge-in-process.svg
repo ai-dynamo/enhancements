@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="832" viewBox="0 0 1000 832" role="img" aria-labelledby="title desc">
+  <title id="title">Standard path · Merge in process</title>
+  <desc id="desc">A fresh /merge for a mergeable PR starts validation. If the PR changes the attempt stops. Kennedy sends one SHA-bound squash. A missing reply leads to a read of the PR, never a second write. Only a closed, unmerged PR can reopen.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 9 4.5 0 9Z" fill="#465c71"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; font-size: 17px; text-anchor: middle; fill: #233b50; }
+      .heading { font-size: 22px; font-weight: bold; text-anchor: start; }
+      .title { font-size: 20px; font-weight: bold; }
+      .detail { font-size: 16px; fill: #41576b; }
+      .event { font-size: 16px; font-weight: bold; }
+      .command { font-family: 'Courier New', monospace; font-size: 17px; font-weight: bold; }
+      .edge { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; marker-end: url(#arrow); }
+      .rail { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; }
+      .state { fill: #ecf4ff; stroke: #7097c4; stroke-width: 1.6; }
+      .wait { fill: #fff5dd; stroke: #bb8328; stroke-width: 1.6; }
+      .stop { fill: #fff0eb; stroke: #c26b54; stroke-width: 1.6; }
+      .pass { fill: #e5f6ef; stroke: #338368; stroke-width: 1.6; }
+      .neutral { fill: #f1f4f7; stroke: #8a9baa; stroke-width: 1.6; }
+      .write { fill: #f1edff; stroke: #8c7cbc; stroke-width: 1.6; }
+    </style>
+  </defs>
+  <rect width="1000" height="832" fill="#ffffff"/>
+  <text class="heading" x="28" y="38">Standard path · Merge in process</text>
+  <path d="M28 56 H972" stroke="#d3dde6"/>
+
+  <rect class="pass" x="42" y="82" width="270" height="60" rx="12"/>
+  <text class="title" x="177" y="119">Mergeable</text>
+  <path class="edge" d="M312 98 H377 Q389 98 389 110 V124 Q389 136 377 136 H314"/>
+  <text x="411" y="111" style="text-anchor:start">Wrong SHA or unauthorized requester</text>
+  <text class="detail" x="411" y="133" style="text-anchor:start">Kennedy declines the command. The PR can stay ready.</text>
+
+  <path class="edge" d="M66 142 V224"/>
+  <text class="command" x="187" y="177">/merge &lt;sha&gt;</text>
+  <text class="detail" x="187" y="199">New authorized comment</text>
+  <rect class="write" x="42" y="226" width="270" height="76" rx="12"/>
+  <text class="title" x="177" y="258">Merge in process</text>
+  <text class="detail" x="177" y="282">Recheck PR and permissions</text>
+  <path class="edge" d="M312 264 H686"/>
+  <text x="500" y="231">Commit, base, roles or policy change</text>
+  <text x="500" y="253">A review or required check stops counting</text>
+  <text class="detail" x="500" y="289">A restart before submission stops the attempt.</text>
+  <rect class="stop" x="688" y="226" width="270" height="76" rx="12"/>
+  <text class="title" x="823" y="258">Blocked</text>
+  <text class="detail" x="823" y="282">Recheck before a new command</text>
+
+  <path class="edge" d="M66 302 V386"/>
+  <text x="191" y="336">All requirements still pass</text>
+  <text class="detail" x="191" y="359">Same PR, base and policy</text>
+  <rect class="write" x="42" y="388" width="270" height="74" rx="12"/>
+  <text class="title" x="177" y="419">Squash sent</text>
+  <text class="detail" x="177" y="443">One request for the full SHA</text>
+  <path class="edge" d="M312 417 H811 Q823 417 823 405 V304"/>
+  <text x="560" y="402">GitHub rejects the request and the PR stays open</text>
+
+  <path class="edge" d="M251 462 V496 Q251 508 263 508 H488 Q500 508 500 520 V543"/>
+  <text x="385" y="493">Reply lost or service restarts</text>
+  <rect class="wait" x="363" y="545" width="274" height="74" rx="12"/>
+  <text class="title" x="500" y="576">Outcome unknown</text>
+  <text class="detail" x="500" y="600">Read the PR from GitHub</text>
+  <path class="edge" d="M637 566 H864 Q876 566 876 578 V589 Q876 601 864 601 H639"/>
+  <text x="756" y="553">Read fails</text>
+  <text class="detail" x="756" y="625">Retry the read only</text>
+
+  <path class="edge" d="M66 462 V696"/>
+  <text x="83" y="562" style="text-anchor:start">GitHub confirms</text>
+  <text x="83" y="584" style="text-anchor:start">the squash</text>
+  <path class="edge" d="M390 619 V646 Q390 658 378 658 H248 Q236 658 236 670 V696"/>
+  <text x="304" y="646">Merge found</text>
+  <path class="edge" d="M500 619 V696"/>
+  <text x="516" y="666" style="text-anchor:start">Still open</text>
+  <path class="edge" d="M610 619 V650 Q610 662 622 662 H811 Q823 662 823 674 V696"/>
+  <text x="743" y="650">Closed unmerged</text>
+
+  <rect class="pass" x="42" y="698" width="270" height="68" rx="12"/>
+  <rect x="47" y="703" width="260" height="58" rx="8" stroke="#338368" fill="none"/>
+  <text class="title" x="177" y="727">Merged</text>
+  <text class="detail" x="177" y="749">Report the merge commit</text>
+  <rect class="neutral" x="365" y="698" width="270" height="68" rx="12"/>
+  <text class="title" x="500" y="727">Blocked</text>
+  <text class="detail" x="500" y="749">Recheck the latest evidence</text>
+  <rect class="neutral" x="688" y="698" width="270" height="68" rx="12"/>
+  <text class="title" x="823" y="727">Closed</text>
+  <text class="detail" x="823" y="749">Without a merge</text>
+  <path class="edge" d="M823 766 V796 Q823 808 811 808 H512 Q500 808 500 796 V768"/>
+  <text x="661" y="798">Reopened</text>
+</svg>

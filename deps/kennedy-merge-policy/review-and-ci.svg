@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="908" viewBox="0 0 1000 908" role="img" aria-labelledby="title desc">
+  <title id="title">Standard path · Review and CI</title>
+  <desc id="desc">The PR starts blocked. Reviews advance down either column. Required CI passing moves the PR to the right. One employee maintainer can complete the review in one step for a same-repository employee PR. A new commit restarts the process.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 9 4.5 0 9Z" fill="#465c71"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; font-size: 17px; text-anchor: middle; fill: #233b50; }
+      .heading { font-size: 22px; font-weight: bold; text-anchor: start; }
+      .title { font-size: 20px; font-weight: bold; }
+      .detail { font-size: 16px; fill: #41576b; }
+      .event { font-size: 16px; font-weight: bold; }
+      .command { font-family: 'Courier New', monospace; font-size: 17px; font-weight: bold; }
+      .edge { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; marker-end: url(#arrow); }
+      .rail { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; }
+      .state { fill: #ecf4ff; stroke: #7097c4; stroke-width: 1.6; }
+      .wait { fill: #fff5dd; stroke: #bb8328; stroke-width: 1.6; }
+      .stop { fill: #fff0eb; stroke: #c26b54; stroke-width: 1.6; }
+      .pass { fill: #e5f6ef; stroke: #338368; stroke-width: 1.6; }
+      .neutral { fill: #f1f4f7; stroke: #8a9baa; stroke-width: 1.6; }
+      .write { fill: #f1edff; stroke: #8c7cbc; stroke-width: 1.6; }
+    </style>
+  </defs>
+  <rect width="1000" height="908" fill="#ffffff"/>
+  <text class="heading" x="28" y="38">Standard path · Review and CI</text>
+  <text class="detail" x="971" y="37" style="text-anchor:end">PRs targeting main</text>
+  <path d="M28 56 H972" stroke="#d3dde6"/>
+
+  <circle cx="222" cy="80" r="6" fill="#233b50"/>
+  <path class="edge" d="M222 86 V123"/>
+  <text class="event" x="277" y="99">PR opens</text>
+  <path class="edge" d="M856 105 H352 Q342 105 342 115 V123"/>
+  <text x="600" y="91">Push a new commit or use Update branch</text>
+
+  <!-- Both columns use the same review rules. CI can finish at any point. -->
+  <g>
+    <rect class="neutral" x="145" y="125" width="250" height="74" rx="12"/>
+    <text class="title" x="270" y="157">Blocked</text>
+    <text class="detail" x="270" y="181">Reviews and CI pending</text>
+    <rect class="state" x="605" y="125" width="250" height="74" rx="12"/>
+    <text class="title" x="730" y="157">Clean CI</text>
+    <text class="detail" x="730" y="181">Reviews pending</text>
+    <path class="edge" d="M395 171 H603"/>
+    <text class="event" x="500" y="157">Required CI passes</text>
+  </g>
+
+  <path class="edge" d="M166 199 V289"/>
+  <path class="edge" d="M626 199 V289"/>
+  <text x="286" y="239">First approval counts,</text>
+  <text x="286" y="261">more reviews needed</text>
+  <text x="746" y="239">First approval counts,</text>
+  <text x="746" y="261">more reviews needed</text>
+  <g>
+    <rect class="state" x="145" y="291" width="250" height="74" rx="12"/>
+    <text class="title" x="270" y="323">Partially approved</text>
+    <text class="detail" x="270" y="347">CI pending</text>
+    <rect class="state" x="605" y="291" width="250" height="74" rx="12"/>
+    <text class="title" x="730" y="323">Partially approved</text>
+    <text class="detail" x="730" y="347">Clean CI</text>
+    <path class="edge" d="M395 337 H603"/>
+    <text class="event" x="500" y="323">Required CI passes</text>
+  </g>
+
+  <path class="edge" d="M166 365 V455"/>
+  <path class="edge" d="M626 365 V455"/>
+  <text x="286" y="404">Count and areas satisfied,</text>
+  <text x="286" y="426">employee review missing</text>
+  <text x="746" y="404">Count and areas satisfied,</text>
+  <text x="746" y="426">employee review missing</text>
+  <g>
+    <rect class="wait" x="145" y="457" width="250" height="74" rx="12"/>
+    <text class="title" x="270" y="489">Awaiting NVIDIAN</text>
+    <text class="detail" x="270" y="513">CI pending</text>
+    <rect class="wait" x="605" y="457" width="250" height="74" rx="12"/>
+    <text class="title" x="730" y="489">Awaiting NVIDIAN</text>
+    <text class="detail" x="730" y="513">Clean CI</text>
+    <path class="edge" d="M395 503 H603"/>
+    <text class="event" x="500" y="489">Required CI passes</text>
+  </g>
+
+  <path class="edge" d="M166 531 V621"/>
+  <path class="edge" d="M626 531 V621"/>
+  <text x="286" y="570">A non-author employee</text>
+  <text x="286" y="592">approves this commit</text>
+  <text x="746" y="570">A non-author employee</text>
+  <text x="746" y="592">approves this commit</text>
+  <g>
+    <rect class="pass" x="145" y="623" width="250" height="74" rx="12"/>
+    <text class="title" x="270" y="655">Approved</text>
+    <text class="detail" x="270" y="679">Waiting for CI</text>
+    <rect class="pass" x="605" y="623" width="250" height="74" rx="12"/>
+    <text class="title" x="730" y="655">Mergeable</text>
+    <text class="detail" x="730" y="679">All rules pass</text>
+    <path class="edge" d="M395 669 H603"/>
+    <text class="event" x="500" y="655">Required CI passes</text>
+  </g>
+
+  <!-- Skip the waiting states if a review satisfies every remaining requirement. -->
+  <path class="edge" d="M145 162 H39 Q27 162 27 174 V648 Q27 660 39 660 H143"/>
+  <path class="edge" d="M855 162 H961 Q973 162 973 174 V648 Q973 660 961 660 H857"/>
+  <path class="rail" d="M145 328 H27 M855 328 H973"/>
+  <circle cx="27" cy="328" r="4.5" fill="#465c71"/>
+  <circle cx="973" cy="328" r="4.5" fill="#465c71"/>
+  <rect x="7" y="377" width="130" height="119" fill="#fff"/>
+  <rect x="863" y="377" width="130" height="119" fill="#fff"/>
+  <g class="shortcut">
+    <text x="72" y="401">An approval</text>
+    <text x="72" y="423">meets all</text>
+    <text x="72" y="445">remaining</text>
+    <text x="72" y="467">review rules</text>
+    <text x="928" y="401">An approval</text>
+    <text x="928" y="423">meets all</text>
+    <text x="928" y="445">remaining</text>
+    <text x="928" y="467">review rules</text>
+  </g>
+
+  <path class="edge" d="M730 697 V754"/>
+  <text class="command" x="845" y="732">Valid /merge &lt;sha&gt;</text>
+  <rect class="write" x="605" y="756" width="250" height="46" rx="12"/>
+  <text class="title" x="730" y="786">Merge in process</text>
+  <text class="command" x="270" y="752">/mergeable?</text>
+  <text class="detail" x="270" y="778">Refreshes the status on any open PR.</text>
+  <path d="M28 825 H972" stroke="#d3dde6"/>
+  <text class="detail" x="500" y="854">An employee’s same-repository PR needs one qualifying reviewer. Every other PR needs two.</text>
+  <text class="detail" x="500" y="878">Maintainers must cover every changed area. An employee other than the author must approve the latest commit.</text>
+</svg>

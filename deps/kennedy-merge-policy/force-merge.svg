@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1042" viewBox="0 0 1000 1042" role="img" aria-labelledby="title desc">
+  <title id="title">Urgent path · Emergency merge</title>
+  <desc id="desc">An urgent fix on main needs a new command with a reason. The requester, independent employee approval, area review and exceptions must qualify. A signed audit record precedes the squash. Failed validation stops the attempt. An uncertain response leads to readback.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 9 4.5 0 9Z" fill="#465c71"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; font-size: 17px; text-anchor: middle; fill: #233b50; }
+      .heading { font-size: 22px; font-weight: bold; text-anchor: start; }
+      .title { font-size: 20px; font-weight: bold; }
+      .detail { font-size: 16px; fill: #41576b; }
+      .event { font-size: 16px; font-weight: bold; }
+      .command { font-family: 'Courier New', monospace; font-size: 17px; font-weight: bold; }
+      .edge { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; marker-end: url(#arrow); }
+      .rail { fill: none; stroke: #465c71; stroke-width: 2; stroke-linejoin: round; }
+      .state { fill: #ecf4ff; stroke: #7097c4; stroke-width: 1.6; }
+      .wait { fill: #fff5dd; stroke: #bb8328; stroke-width: 1.6; }
+      .stop { fill: #fff0eb; stroke: #c26b54; stroke-width: 1.6; }
+      .pass { fill: #e5f6ef; stroke: #338368; stroke-width: 1.6; }
+      .neutral { fill: #f1f4f7; stroke: #8a9baa; stroke-width: 1.6; }
+      .write { fill: #f1edff; stroke: #8c7cbc; stroke-width: 1.6; }
+    </style>
+  </defs>
+  <rect width="1000" height="1042" fill="#ffffff"/>
+  <text class="heading" x="28" y="38">Urgent path · Emergency merge</text>
+  <text class="event" x="970" y="36" style="text-anchor:end;fill:#884418">Off by default</text>
+  <path d="M28 56 H972" stroke="#d3dde6"/>
+  <rect class="wait" x="35" y="80" width="346" height="64" rx="12"/>
+  <text class="title" x="208" y="108">Urgent fix on main</text>
+  <text class="detail" x="208" y="129">Open PR with a specific blocker</text>
+  <path class="edge" d="M66 144 V207"/>
+  <text class="command" x="223" y="181">/force-merge &lt;sha&gt; &lt;reason&gt;</text>
+
+  <rect class="state" x="35" y="209" width="346" height="68" rx="12"/>
+  <text class="title" x="208" y="238">Check authority and reason</text>
+  <text class="detail" x="208" y="260">Employee release manager or project leader</text>
+  <path class="edge" d="M66 277 V336"/>
+  <text x="231" y="312">Eligible non-author, SHA and ticket</text>
+  <rect class="state" x="35" y="338" width="346" height="68" rx="12"/>
+  <text class="title" x="208" y="367">Check independent review</text>
+  <text class="detail" x="208" y="389">A different employee approved</text>
+  <path class="edge" d="M66 406 V465"/>
+  <text x="227" y="441">At least one area review qualifies</text>
+  <rect class="state" x="35" y="467" width="346" height="68" rx="12"/>
+  <text class="title" x="208" y="496">Evaluate exceptions</text>
+  <text class="detail" x="208" y="518">DCO passes and the PR has no conflict</text>
+  <path class="edge" d="M66 535 V594"/>
+  <text x="218" y="570">Every exception is permitted</text>
+  <rect class="write" x="35" y="596" width="346" height="68" rx="12"/>
+  <text class="title" x="208" y="625">Recheck and record</text>
+  <text class="detail" x="208" y="647">Sign and sync the audit record</text>
+  <path class="edge" d="M66 664 V723"/>
+  <text x="227" y="699">Same evidence and durable record</text>
+  <rect class="write" x="35" y="725" width="346" height="68" rx="12"/>
+  <text class="title" x="208" y="754">Squash sent</text>
+  <text class="detail" x="208" y="776">GitHub enforces the full SHA</text>
+
+  <!-- Every refusal ends this command. None of the failure paths submit another write. -->
+  <path class="edge" d="M381 112 H823 Q835 112 835 124 V438"/>
+  <text x="594" y="100">No emergency team configured</text>
+  <path class="edge" d="M381 243 H767 Q779 243 779 255 V438"/>
+  <text x="578" y="208">Wrong person, stale SHA</text>
+  <text x="578" y="230">or missing reference</text>
+  <path class="edge" d="M381 372 H712 Q724 372 724 384 V438"/>
+  <text x="553" y="337">Missing independent approval</text>
+  <text x="553" y="359">or no qualifying area review</text>
+
+  <rect class="stop" x="675" y="440" width="290" height="122" rx="12"/>
+  <text class="title" x="820" y="475">Attempt stopped</text>
+  <text class="detail" x="820" y="503">Recheck the open PR.</text>
+  <text class="detail" x="820" y="526">A new attempt requires</text>
+  <text class="detail" x="820" y="547">a new command.</text>
+  <path class="edge" d="M381 501 H673"/>
+  <text x="528" y="466">Protected rule fails or</text>
+  <text x="528" y="488">exception is outside policy</text>
+  <path class="edge" d="M381 630 H730 Q742 630 742 618 V564"/>
+  <text x="559" y="595">Inputs change or</text>
+  <text x="559" y="617">audit write fails</text>
+  <path class="edge" d="M381 741 H876 Q888 741 888 729 V564"/>
+  <text x="631" y="728">GitHub rejects the squash</text>
+
+  <path class="edge" d="M208 793 V926"/>
+  <text x="222" y="840" style="text-anchor:start">GitHub</text>
+  <text x="222" y="862" style="text-anchor:start">confirms</text>
+  <path class="edge" d="M381 776 H485 Q497 776 497 788 V811"/>
+  <text x="592" y="782">Reply lost</text>
+  <rect class="wait" x="347" y="813" width="300" height="68" rx="12"/>
+  <text class="title" x="497" y="842">Outcome unknown</text>
+  <text class="detail" x="497" y="865">Retry the PR read only</text>
+  <path class="edge" d="M388 881 V900 Q388 910 378 910 H287 Q277 910 277 920 V926"/>
+  <text class="detail" x="326" y="900">Merge found</text>
+  <path class="edge" d="M497 881 V926"/>
+  <text class="detail" x="545" y="906">Still open</text>
+  <path class="edge" d="M647 847 H803 Q815 847 815 859 V926"/>
+  <text x="795" y="833">Closed without merge</text>
+  <rect class="pass" x="35" y="928" width="282" height="75" rx="12"/>
+  <rect x="40" y="933" width="272" height="65" rx="8" stroke="#338368" fill="none"/>
+  <text class="title" x="176" y="959">Merged</text>
+  <text class="detail" x="176" y="982">Publish the signed outcome</text>
+  <rect class="neutral" x="356" y="928" width="282" height="75" rx="12"/>
+  <text class="title" x="497" y="959">Blocked</text>
+  <text class="detail" x="497" y="982">Recheck before a new attempt</text>
+  <rect class="neutral" x="679" y="928" width="286" height="75" rx="12"/>
+  <text class="title" x="822" y="959">Closed</text>
+  <text class="detail" x="822" y="982">Reopen to recheck the PR</text>
+</svg>
