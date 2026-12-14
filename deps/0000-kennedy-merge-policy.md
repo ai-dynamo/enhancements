@@ -125,14 +125,14 @@ Each example starts with these nine fictional contributors. Unless we name anoth
 | Charles | No | Area reviewer | One Runtime review. Runtime still needs a maintainer. | Neither |
 | Diane | No | Area reviewer | One Runtime review. Runtime still needs a maintainer. | Neither |
 | Eric | No | Core maintainer | Maintainer approval for Runtime. His role excludes Ops and Process. | Neither |
-| Fred | No | Trusted contributor | No assigned area. His review cannot count toward the required two. | Access |
+| Fred | No | Trusted contributor | No assigned area. His review cannot count toward the required two. | Neither |
 | Grace | Yes | No area role | Employee approval only. | Access and Project |
 | Heidi | Yes | Maintainer | Runtime and Process through their area teams. Her approval also counts as an employee review. | Access and Project |
 | Ivy | Yes | Project leader | Every area, including Ops and Process. Her approval also counts as an employee review. | Access |
 
 ### What do the team names mean?
 
-Access means `ai-dynamo/access-nvidian`. Project means `ai-dynamo/team-dynamo`. The examples give Fred access team membership to show why Kennedy checks employment separately. Only Grace, Heidi and Ivy belong to the employee team.
+Access means `ai-dynamo/access-nvidian`. Project means `ai-dynamo/team-dynamo`. External contributors get their roles from `contributors.yaml` and belong to no GitHub teams in the organization. Only Grace, Heidi and Ivy belong to the employee team.
 
 ### Who can ask Kennedy to merge?
 
@@ -168,7 +168,7 @@ Under `nvidia-employees`, Grace can request the merge without a Runtime role. Ke
 
 ### Access team or project team
 
-Under `org-members`, Fred can request a merge on his own PR because he belongs to the access team. Under `project-members`, Grace can request it because she belongs to the project team. Neither Fred nor Alice belongs to that team.
+Under `org-members`, Ivy can request the merge because she belongs to the access team. Under `project-members`, Grace can request it and Ivy cannot. Only Grace and Heidi belong to the project team. Fred can ask `/mergeable?`, but his trusted contributor role gives him no `/merge` authority under any of the five policies.
 
 ### Any maintainer or an affected maintainer
 
@@ -276,7 +276,7 @@ Fred proposes adding Grace as a Process maintainer in `contributors.yaml`. Heidi
 
 ### The contributor list changes after a review
 
-Alice approves a Runtime fix. A later update to `main` removes her only maintainer role. Kennedy now needs a replacement reviewer. If Alice also belongs to the Runtime team, she still qualifies through that team. Removing the author’s role alone does not disqualify the PR.
+Alice approves a Runtime fix. An update to `contributors.yaml` on `main` removes her only maintainer role. Kennedy now needs a replacement reviewer. Heidi can still approve for Runtime through her GitHub team, even if her name is absent from `contributors.yaml`. Removing the author’s role alone does not disqualify the PR.
 
 ## Why did the PR fail to merge?
 
