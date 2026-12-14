@@ -37,6 +37,12 @@ If a standard request fails, Kennedy explains the blocker. Only a new, explicit 
     - [What can Kennedy waive?](#what-can-kennedy-waive)
     - [How do we report an emergency merge?](#how-do-we-report-an-emergency-merge)
   - [Table of changes](#table-of-changes)
+  - [Proposed implementation](#proposed-implementation)
+    - [GitHub is the source of truth](#github-is-the-source-of-truth)
+    - [Which webhooks does Kennedy handle?](#which-webhooks-does-kennedy-handle)
+    - [GitHub App permissions](#github-app-permissions)
+    - [From a comment to a squash merge](#from-a-comment-to-a-squash-merge)
+    - [Logging and recovery](#logging-and-recovery)
   - [Rollout](#rollout)
 - [Alternate Solutions](#alternate-solutions)
 - [Worked examples](#worked-examples)
@@ -204,6 +210,99 @@ The middle column describes Dynamo’s GitHub rules as of December 14, 2026. The
 | Role removal | GitHub uses repository permissions and the base branch’s `CODEOWNERS` file. | Kennedy rechecks the author, reviewers and requester. Losing employee status as the author can raise the minimum from one to two. |
 | CI and conflicts | GitHub requires eight status checks, resolved review threads and a conflict-free PR. On a fork, `/ok to test <sha>` can start CI. | Standard merges require passing checks. Both commands require a conflict-free PR and a successful DCO check from GitHub App `1861`. |
 | Emergency merges | GitHub rulesets specify which users and teams can bypass each rule. | The optional `/force-merge` command requires a reason, a separate employee reviewer and a signed record of any exceptions. |
+
+## Proposed implementation
+
+Kennedy runs as a containerized application in a Kubernetes cluster. It uses a GitHub App to receive webhooks, request reviews, publish decisions and merge eligible PRs.
+
+### GitHub is the source of truth
+
+A webhook tells Kennedy which PR to revisit. GitHub supplies the current state. Suppose Heidi approves commit `7ad316bf` and Fred pushes `92ce45ab` before Kennedy receives the approval event. Kennedy reads the PR again and sees that Heidi reviewed the earlier commit. Her approval cannot satisfy a standard merge of `92ce45ab`.
+
+Kennedy reads the PR, changed files, reviews, team memberships, branch rules, check runs and commit statuses through GitHub’s REST API. It queries GitHub’s GraphQL API for mergeability, merge state and the review decision. It matches people by numeric GitHub user ID and checks which App supplied each required result.
+
+Kennedy reads `contributors.yaml` and `.github/codeowners/areas.yaml` from the same commit at the tip of `main`. A PR that proposes adding a maintainer cannot use that appointment to authorize its own merge. Kennedy recalculates eligibility from GitHub each time, even if its last comment said the PR was ready. If required evidence is unavailable, Kennedy stops the merge.
+
+### Which webhooks does Kennedy handle?
+
+Kennedy’s FastAPI receiver uses the webhook secret to compute an HMAC-SHA256 signature over the original request body. It compares that signature with GitHub’s `X-Hub-Signature-256` header and checks the repository and App installation against the enrollment lists. Kennedy stores accepted work in SQLite before returning HTTP `202 Accepted`. A worker processes queued events one at a time.
+
+| GitHub event | What Kennedy does |
+| --- | --- |
+| `pull_request` | Refreshes PR status. On a ready PR targeting `main`, Kennedy requests missing reviewers for `opened`, `reopened`, `ready_for_review`, `synchronize` and edits to the target branch. It ignores changes to the reviewer request list itself. |
+| `pull_request_review` | Recalculates which approvals and requests for changes count after a review submission, edit or dismissal. |
+| `pull_request_review_thread` | Refreshes GitHub’s merge state when someone resolves or reopens a conversation. |
+| `issue_comment` | Reads new top-level PR comments for `/mergeable?`, `/merge` and `/force-merge`. Editing a comment cannot start a merge. |
+| `workflow_run` | Refreshes affected PRs on `completed`. If GitHub omits the PR list, Kennedy looks up open PRs by commit SHA. |
+| `status` | Refreshes open PRs associated with the commit whose status changed. |
+| `push` to `main` | Revisits open PRs targeting `main` because the base code or ownership rules can change. |
+| `ping`, `installation`, `installation_repositories` | Acknowledges connectivity and installation events without making a PR decision. |
+
+Kennedy reads individual check results from GitHub during evaluation. It ignores `check_run` and `check_suite` deliveries to avoid repeating a full evaluation for every CI job.
+
+### GitHub App permissions
+
+Kennedy verifies that the App installation matches the repository named in the webhook. It requests separate, short-lived installation tokens for reading GitHub, publishing comments and submitting merges.
+
+| GitHub App permission | Access | What Kennedy uses it for |
+| --- | --- | --- |
+| Metadata and Issues | Read | Identify the repository and receive comments on the PR conversation. |
+| Contents and Pull requests | Read | Read policy files, PR commits, changed files and reviews. |
+| Actions, Checks and Commit statuses | Read | Find workflow runs and evaluate required results for the latest commit. |
+| Organization Members | Read | Resolve organization membership, area teams, employee status and command permissions. |
+| Pull requests | Write | Request reviewers, publish signed comments and react to commands. |
+| Contents | Write | Submit a squash with a separate token restricted to the target repository. |
+
+Comment publication and merge execution require separate authorization. A repository can receive signed previews with merge execution disabled. GitHub enforces branch rules when Kennedy submits the request. To override an approved CI check, Kennedy also needs bypass permission on the ruleset that requires it.
+
+### From a comment to a squash merge
+
+The example below follows a standard `/merge` request. The HTTP acknowledgment means Kennedy accepted the delivery. GitHub confirms the merge later.
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub
+    participant K as Kennedy
+    participant DB as SQLite
+    GH->>K: Signed issue_comment delivery
+    K->>DB: Queue the authenticated delivery
+    K-->>GH: 202 Accepted
+    K->>DB: Reserve the command by PR and comment ID
+    K->>GH: Read the current PR, policy, reviews and CI
+    GH-->>K: Current evidence and merge state
+    K->>DB: Save the decision and evidence digest
+    opt Initial decision allows a merge
+        K->>GH: Recheck permissions, reviews, CI and commit IDs
+        GH-->>K: Latest evidence
+    end
+    alt A requirement fails or the commit changes
+        K->>GH: Post a signed reply explaining the blocker
+    else All requirements still pass
+        K->>DB: Record one attempt and queue the result lookup
+        K->>GH: Request a squash for the full head SHA
+        GH-->>K: Merge result
+        K->>DB: Save the outcome
+        K->>GH: Post a signed result
+    end
+```
+
+Execution requires an enabled repository and a new command after activation. Kennedy matches the comment author’s numeric ID to the webhook sender and the current GitHub account. Only a human can request the merge.
+
+The worker compares the PR head, base and policy commit IDs across both evaluations. It records the attempt and queues the result lookup in one SQLite transaction. Kennedy then calls `PUT /repos/{owner}/{repo}/pulls/{number}/merge` with `merge_method` set to `squash` and the full head SHA. GitHub rejects the request if the head changed.
+
+### Logging and recovery
+
+Operational logs include a UTC timestamp and severity. They show when Kennedy accepted a delivery, what it decided and why a request failed. Operators can trace a request by delivery ID, repository, PR number, commit IDs and decision ID.
+
+SQLite holds the queue, command history, decisions and results. Kennedy uses GitHub’s delivery ID to recognize redeliveries. It also records the command’s comment ID so a second delivery of the same comment cannot initiate another squash.
+
+Each decision includes the commit IDs, reviewers, CI results, blockers and a SHA-256 digest of the evidence. In audit mode, Kennedy appends signed JSON Lines records to a file. Changing the operational log level leaves audit recording active.
+
+In GitHub mode, Kennedy signs the status comment and individual replies with Ed25519. Before updating a comment, Kennedy verifies the App identity, signature and matching entry in its local event log.
+
+Before an emergency squash, Kennedy also saves a signed audit record and logs a `force_merge_attempt` warning for [alerting](#how-do-we-report-an-emergency-merge).
+
+If a restart interrupts a reserved command before the merge attempt, Kennedy abandons it and asks for a new command. If the outcome of a recorded attempt is unknown, Kennedy reads the PR from GitHub. It retries the lookup or the reply with increasing, randomized delays and honors GitHub’s `Retry-After` header. It never repeats the squash automatically.
 
 ## Rollout
 
@@ -523,6 +622,11 @@ If the PR or `main` changes during evaluation, refresh the status and issue a ne
 
 # References
 
+- [GitHub webhook events and payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads)
+- [Validating webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)
+- [GitHub App permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps)
+- [Installation access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)
+- [GitHub’s squash merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 - [GitHub code owner requirements](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
 - [Dynamo main rules](https://github.com/ai-dynamo/dynamo/rules?ref=refs%2Fheads%2Fmain)
 - [Dynamo CODEOWNERS guide](https://github.com/ai-dynamo/dynamo/blob/f62a7608940d7809e12278ca7e2a94aa73a3ef7b/.github/codeowners/README.md)
