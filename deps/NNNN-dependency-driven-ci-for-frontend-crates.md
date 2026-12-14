@@ -103,6 +103,15 @@ A worked example, with what reruns for a Nemotron fix, is in [Appendix A](#appen
 * Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
 * A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
 
+## Modeled over the last 8 weeks
+
+This is a model, not a CI measurement. I replayed the 1,717 CI runs from the last 8 weeks against the #678 graph at `0f4124a8f`. For each run, it works out which Bazel targets would rerun and which jobs would skip, and it uses per-target test times from run 49198393979.
+
+* Median whole run: 20.2 min instead of 25.5. Re-pushes: 18.7 min instead of 25.6.
+* That's slower than the 13.5 min green run. Most pushes change Rust code, so Bazel rebuilds and reruns Rust targets too.
+* Bazel is now the longest job in 42% of runs, Cargo `rust` in 37%, and conformance in 21%.
+* Two targets cost the most, at 27.7 test-minutes each. `fixture_cross_family` reruns whenever any parser family's YAML changes, and `parsers_v1_unit_test` reruns on any v1 parser change. Splitting them would cut the most Bazel time.
+
 ## Rollout and status
 
 | Step | What | Status |
