@@ -157,7 +157,7 @@ GitHub compares the full PR commit ID when it accepts the squash. A role or poli
 
 ## The urgent path
 
-For the Dockerfile fix, the release manager first determines whether service can wait for the Ops review and CI runners. If waiting prolongs the outage and the project permits those exceptions, the release manager can request them on the PR.
+The urgent path applies to every area of the project. If the PR is ready to merge, use the standard path. Request an exception only when waiting for review or CI puts a release or service recovery at risk.
 
 ### Who can request an exception?
 
@@ -180,7 +180,7 @@ Kennedy evaluates each blocker against the project’s exception policy. If even
 | What is blocking the PR? | When can Kennedy grant an exception? |
 | --- | --- |
 | A second qualifying review is missing | At least one qualifying review must remain. The independent employee can supply that review or approve separately. |
-| An area lacks maintainer approval | An eligible maintainer or designated area reviewer must still approve a changed area. The exception can include Ops or Process. Every file must have a known owner. |
+| An area lacks maintainer approval | An eligible maintainer or designated reviewer for at least one affected area must approve the change. Every changed file must have a known owner. |
 | A mechanical rebase or branch update changed the SHA | With CI passing, Kennedy can reuse an independent employee review only after proving the patch is identical. It compares paths, file modes and Git object IDs against each revision’s merge base. |
 | Required CI failed, stalled or never reported | Every affected check must appear by exact name in the configured list. The independent employee must approve the current commit, even if a review exception also applies. |
 
