@@ -15,7 +15,7 @@ We propose two paths for merging pull requests (PRs) into `main` in `ai-dynamo/d
 | Path | When to use it | Who can request it? |
 | --- | --- | --- |
 | [Standard](#the-standard-path) · `/merge <sha>` | Use this for routine changes and urgent fixes that have the required reviews and pass continuous integration (CI). | In Phase 1, any verified NVIDIA employee, including the author. |
-| [Urgent](#the-urgent-path) · `/force-merge <sha> <reason>` | Waiting for a specific review or CI job puts a release or service recovery at risk. This path is off by default. | An authorized NVIDIA release manager or project leader who did not author the PR. A different employee must approve. |
+| [Urgent](#the-urgent-path) · `/force-merge <sha> <reason>` | Reserve this for exceptional cases where waiting for review or CI puts a release or service recovery at risk. | An authorized NVIDIA release manager or project leader who did not author the PR. A different employee must approve. |
 
 If a standard request fails, Kennedy explains the blocker. Only a new, explicit emergency command can request an exception.
 
@@ -35,7 +35,7 @@ If a standard request fails, Kennedy explains the blocker. Only a new, explicit 
   - [The urgent path](#the-urgent-path)
     - [Who can request an exception?](#who-can-request-an-exception)
     - [What can Kennedy waive?](#what-can-kennedy-waive)
-    - [What does Kennedy record?](#what-does-kennedy-record)
+    - [How do we report an emergency merge?](#how-do-we-report-an-emergency-merge)
   - [Table of changes](#table-of-changes)
   - [Rollout](#rollout)
 - [Alternate Solutions](#alternate-solutions)
@@ -151,7 +151,7 @@ GitHub compares the full PR commit ID when it accepts the squash. A role or poli
 
 ## The urgent path
 
-Emergency merges are off by default. For the Dockerfile fix, the release manager first determines whether service can wait for the Ops review and CI runners. If waiting prolongs the outage and the project permits those exceptions, the release manager can request them on the PR.
+For the Dockerfile fix, the release manager first determines whether service can wait for the Ops review and CI runners. If waiting prolongs the outage and the project permits those exceptions, the release manager can request them on the PR.
 
 ### Who can request an exception?
 
@@ -180,11 +180,13 @@ Kennedy evaluates each blocker against the project’s exception policy. If even
 
 Kennedy still requires a successful DCO result, an open PR ready for review, known ownership and a conflict-free merge. An active request for changes, missing required evidence or an unexplained GitHub block stops the attempt.
 
-### What does Kennedy record?
+### How do we report an emergency merge?
 
-Kennedy rechecks the PR, the employee reviewer and the requester’s authority. Before it asks GitHub to squash, Kennedy signs the audit record, saves it to persistent storage and logs a warning. If the write or sync fails, Kennedy stops.
+Kennedy rechecks the PR, the employee reviewer and the requester’s authority. Before it asks GitHub to squash, Kennedy signs the audit record and saves it to persistent storage. If the write or sync fails, Kennedy stops.
 
-The signed reply and PR status identify the requester, independent reviewer, reason, commit, decision, evidence digest and exceptions. If the response is lost, Kennedy reads the outcome from GitHub without sending a second squash request.
+Every live attempt must trigger a Slack or audit alert. The alert tells the release team that Kennedy is attempting an emergency merge. GitHub can still reject the request.
+
+Kennedy reports the outcome on the PR. Its signed reply and status comment identify the requester, independent reviewer, reason, commit, decision, evidence digest and exceptions. If GitHub confirms the merge, the reply includes the merge commit ID. If the response is lost, Kennedy reads the outcome from GitHub without sending a second squash request.
 
 ## Table of changes
 
@@ -221,11 +223,13 @@ The 37 manual variants exercise `area-maintainers`. Also test the Phase 1 defaul
 
 ### Emergency activation
 
-Keep `KENNEDY_FORCE_MERGE_TEAMS` empty until the project approves the emergency policy. An empty team list disables the command for everyone, including project leaders. For Dynamo, the proposed team is `ai-dynamo/release-managers`. An empty `KENNEDY_FORCE_MERGE_CI_CHECKS` list disables CI exceptions.
+Emergency merges are off by default. Keep `KENNEDY_FORCE_MERGE_TEAMS` empty until the project approves the emergency policy. An empty team list disables the command for everyone, including project leaders. For Dynamo, the proposed team is `ai-dynamo/release-managers`. An empty `KENNEDY_FORCE_MERGE_CI_CHECKS` list disables CI exceptions.
 
 GitHub grants bypass rights across an entire ruleset. Put the approved CI checks in a separate ruleset before granting Kennedy a bypass. Keep DCO and the other protections outside that ruleset. Scope the update restriction to `main`.
 
-Test both commands in staging with a failing check on the approved list. The standard request must stop. A qualified emergency request can proceed. Repeat with a failed DCO check. Both commands must stop. Test recovery from an audit backup and make sure that each emergency attempt triggers an alert.
+Route Kennedy’s `force_merge_attempt` warning to the release team’s Slack or audit channel. Test both commands in staging with a failing check on the approved list. The standard request must stop. A qualified emergency request can proceed. Make sure that the team receives the alert and can find the outcome on the PR.
+
+Repeat with a failed DCO check. Both commands must stop. Test recovery from an audit backup before activation.
 
 # Alternate Solutions
 

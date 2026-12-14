@@ -24,7 +24,7 @@
   </defs>
   <rect width="1000" height="1042" fill="#ffffff"/>
   <text class="heading" x="28" y="38">Urgent path · Emergency merge</text>
-  <text class="event" x="970" y="36" style="text-anchor:end;fill:#884418">Off by default</text>
+  <text class="event" x="970" y="36" style="text-anchor:end;fill:#884418">Exceptional cases only</text>
   <path d="M28 56 H972" stroke="#d3dde6"/>
   <rect class="wait" x="35" y="80" width="346" height="64" rx="12"/>
   <text class="title" x="208" y="108">Urgent fix on main</text>
@@ -51,7 +51,8 @@
   <text class="title" x="208" y="625">Recheck and record</text>
   <text class="detail" x="208" y="647">Sign and sync the audit record</text>
   <path class="edge" d="M66 664 V723"/>
-  <text x="227" y="699">Same evidence and durable record</text>
+  <text x="227" y="689">Audit record saved</text>
+  <text x="227" y="711">Log the attempt for alerting</text>
   <rect class="write" x="35" y="725" width="346" height="68" rx="12"/>
   <text class="title" x="208" y="754">Squash sent</text>
   <text class="detail" x="208" y="776">GitHub enforces the full SHA</text>
