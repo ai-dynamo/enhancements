@@ -19,6 +19,7 @@
   - [Rollout](#rollout)
 - [Alternate Solutions](#alternate-solutions)
 - [Worked examples](#worked-examples)
+  - [Who’s who](#whos-who)
   - [A pull request from a fork](#a-pull-request-from-a-fork)
   - [Who can ask Kennedy to merge the same PR?](#who-can-ask-kennedy-to-merge-the-same-pr)
   - [Which reviews count?](#which-reviews-count)
@@ -111,21 +112,45 @@ A push or role change can make the comment stale. Asking Kennedy to perform the 
 
 # Worked examples
 
+## Who’s who
+
+Each example starts with these nine fictional contributors. Unless we name another author, Fred opens a PR from his fork. Only reviews from people other than the author count.
+
+| Person | NVIDIA employee? | Role | What their approval covers | Other teams |
+| --- | --- | --- | --- | --- |
+| Alice | No | Maintainer | Maintainer approval for Runtime. | Neither |
+| Bob | No | Maintainer | Maintainer approval for Ops. | Neither |
+| Charles | No | Area reviewer | One Runtime review. Runtime still needs a maintainer. | Neither |
+| Diane | No | Area reviewer | One Runtime review. Runtime still needs a maintainer. | Neither |
+| Eric | No | Core maintainer | Maintainer approval for Runtime. His role excludes Ops and Process. | Neither |
+| Fred | No | Trusted contributor | No assigned area. His review cannot count toward the required two. | Access |
+| Grace | Yes | No area role | Employee approval only. | Access and Project |
+| Heidi | Yes | Maintainer | Runtime and Process through their area teams. Her approval also counts as an employee review. | Access and Project |
+| Ivy | Yes | Project leader | Every area, including Ops and Process. Her approval also counts as an employee review. | Access |
+
+### What do the team names mean?
+
+Access means `ai-dynamo/access-nvidian`. Project means `ai-dynamo/team-dynamo`. The examples give Fred access team membership to show why Kennedy checks employment separately. Only Grace, Heidi and Ivy belong to the employee team.
+
+### Who can ask Kennedy to merge?
+
+In Phase 1, Grace, Heidi and Ivy can request a merge. For examples that use `area-maintainers`, Alice, Eric, Heidi and Ivy can request a merge on a Runtime PR. Bob can request one if the PR also touches Ops.
+
 ## A pull request from a fork
 
-These examples use fictional contributors. Fred opens a PR from his fork to fix a Runtime bug. The latest commit starts with `7ad316bf`. Alice maintains Runtime. Heidi belongs to the Runtime team and is an NVIDIA employee. Grace is an employee who has no role in Runtime.
+Fred, an external trusted contributor, opens a PR to fix a Runtime bug. The latest commit starts with `7ad316bf`. Alice and Heidi both maintain Runtime. Heidi works for NVIDIA and Alice is external. This example uses the Phase 1 employee policy.
 
 ### Can we merge with two approvals?
 
-Alice approves. Fred posts `/mergeable?`. Kennedy still needs a second Runtime review and an employee review. Heidi approves the same commit. Her review supplies both. Once CI passes and all threads are resolved, Grace can post `/merge 7ad316bf` under the Phase 1 policy.
+Alice approves. Fred posts `/mergeable?` to see what remains. Kennedy still needs a second Runtime review and an employee review. Heidi approves the same commit, which satisfies both. Once CI passes and all threads are resolved, Grace, an employee without an area role, can post `/merge 7ad316bf`.
 
 ### What if both reviewers are external?
 
-Charles, a Runtime reviewer, approves in place of Heidi. Alice covers Runtime and Charles supplies the second review. Grace posts `/merge 7ad316bf`. Kennedy refuses because Grace still needs to submit an approving review. After she selects Approve in GitHub, she can post a fresh command.
+Charles, an external Runtime reviewer, approves instead of Heidi. Alice supplies the maintainer approval and Charles supplies the second review. Both reviewers are external. When Grace posts `/merge 7ad316bf`, Kennedy still needs an employee review. Grace selects Approve in GitHub and posts the command again.
 
 ### Can the author request the merge?
 
-Grace opens her own Runtime PR. Alice and Eric, an external core maintainer, approve it. Grace can request the merge, but her authorship supplies no employee approval. Heidi can supply the missing review. Grace can then post `/merge` with the latest commit ID.
+Grace opens her own Runtime PR. Alice, the Runtime maintainer, and Eric, the core maintainer, approve it. Both are external. Grace can request a merge as an employee, but she cannot approve her own PR. Heidi can supply the missing employee approval. Grace can then post `/merge` with the latest commit ID.
 
 ### What does a thumbs up mean?
 
@@ -133,7 +158,7 @@ Kennedy uses the eyes reaction while it processes a command. A thumbs up on `/me
 
 ## Who can ask Kennedy to merge the same PR?
 
-Return to Fred’s PR after Alice and Heidi approve. The reviews are identical in each example. Fred belongs to the access team. Grace belongs to both the access team and the project team. Alice and Bob are external maintainers. Charles is an external reviewer.
+Fred’s Runtime PR has approvals from Alice and Heidi. Both maintain Runtime, and Heidi also supplies the employee approval. The PR is ready. Now change only the policy that determines who can send `/merge`.
 
 ### Employees only
 
@@ -141,7 +166,7 @@ Under `nvidia-employees`, Grace can request the merge without a Runtime role. Ke
 
 ### Access team or project team
 
-Under `org-members`, Fred can request a merge on his own PR because he belongs to the access team. Under `project-members`, Grace can request it. Fred lacks project membership, and Alice’s Runtime role alone does not grant it.
+Under `org-members`, Fred can request a merge on his own PR because he belongs to the access team. Under `project-members`, Grace can request it because she belongs to the project team. Neither Fred nor Alice belongs to that team.
 
 ### Any maintainer or an affected maintainer
 
@@ -161,7 +186,7 @@ Alice and Heidi approve. GitHub cannot return the employee team, so Kennedy cann
 
 ## Which reviews count?
 
-The remaining examples use `area-maintainers`. Alice can request a merge for Runtime in these examples. Phase 1 reserves that command for verified employees. The approval rules are identical.
+The remaining examples use `area-maintainers`. Alice can now request a merge for Runtime because she maintains it. Under Phase 1, a verified NVIDIA employee must send that command. The review requirements stay the same.
 
 ### Two ways to approve Fred’s fix
 
@@ -177,11 +202,11 @@ Bob opens a Runtime PR. Heidi and Fred approve. Fred is a trusted contributor, b
 
 ### Two area reviewers approve
 
-Charles and Diane both review Runtime. They approve, and Grace adds her employee review. The PR has three approvals but still needs a Runtime maintainer. Alice can supply that approval.
+Charles and Diane, both external Runtime reviewers, approve Fred’s PR. Grace supplies employee approval. These three approvals still leave a gap. Neither reviewer maintains Runtime, and Grace has no area role. Alice can supply the missing maintainer approval.
 
 ### An employee leaves a comment
 
-Alice and Eric approve Fred’s change. Grace writes “Looks good.” Kennedy still needs an employee to select Approve in GitHub. A comment by itself supplies no approval.
+Alice and Eric, both external maintainers, approve Fred’s change. Grace, an NVIDIA employee, writes “Looks good.” Kennedy still needs an employee to select Approve in GitHub. A comment by itself supplies no approval.
 
 ### A reviewer requests changes
 
@@ -203,7 +228,7 @@ Fred moves a file without changing its contents. Kennedy requests both teams bec
 
 ### A single file belongs to both teams
 
-Fred edits a file shared by Runtime and Ops. Alice and Heidi approve. Kennedy still lists Ops as missing. Ask Bob to approve for Ops. Another valid combination is Eric, Bob and Grace. In that case Bob can request the merge.
+Fred edits a file shared by Runtime and Ops. Alice and Heidi both maintain Runtime. Neither maintains Ops, so Kennedy still needs Bob’s approval for Ops. Eric, Bob and Grace can also satisfy the requirements together. In that case Bob can request the merge.
 
 ### The PR changes only Ops or only Process
 
@@ -225,7 +250,7 @@ Fred pushes a new commit, `92ce45ab`. Alice and Heidi approve it. Alice uses the
 
 ### An employee pushes to someone else’s branch
 
-Grace approves Ivy’s Runtime PR and then pushes a fix herself. Alice and Charles approve the fix. Grace’s earlier approval belongs to the old commit. If Grace approves again, Alice can request the merge. Grace can supply that employee review because Ivy is the author.
+Ivy, an NVIDIA employee, opens a Runtime PR. Grace, another employee, approves it and then pushes a fix. Alice and Charles approve the fix. Their reviews cover Runtime, but Grace’s earlier approval belongs to the old commit. Grace can approve again because Ivy is the author. Alice can then request the merge.
 
 ### Someone clicks Update branch
 
@@ -233,11 +258,11 @@ Heidi approves Ivy’s PR. Grace clicks Update branch after `main` moves. Alice 
 
 ### A reviewer leaves a team
 
-Alice and Heidi approve, and `/mergeable?` reports that the PR is ready. Heidi then leaves the Runtime team. Her employee approval still counts, but only Alice qualifies for Runtime. Charles can supply the second review.
+Alice and Heidi approve Fred’s Runtime PR. Heidi then leaves the Runtime team. She still belongs to the employee and Process teams, so her employee review counts. Only Alice still qualifies for Runtime. Charles, a Runtime reviewer, can supply the missing second review.
 
 ### The person requesting the merge loses access
 
-Alice, Eric and Grace approve a Runtime PR. Heidi leaves the Runtime team before she sends `/merge`. The reviews still count, but Kennedy declines her command. Alice or Eric can request the merge.
+Alice and Eric cover Runtime, and Grace supplies employee approval. Heidi leaves the Runtime team before she sends `/merge`. The PR is still ready. Kennedy declines Heidi’s command because this example requires an affected maintainer. Alice or Eric can request the merge.
 
 ### An employee leaves the employee team
 
@@ -275,7 +300,7 @@ A green run, an approval and `/mergeable?` can all update status. Each merge req
 
 ### The PR is ready, but the commenter lacks permission
 
-Diane opens a Runtime PR. Alice and Heidi approve. Grace can refresh the status. Fred, Charles and Bob each try to merge. Kennedy declines all three requests because none of them maintains Runtime.
+Diane opens a Runtime PR. Alice and Heidi approve. Grace can refresh the status. Fred is a trusted contributor, Charles reviews Runtime and Bob maintains Ops. Kennedy declines their three merge requests because none of them maintains Runtime.
 
 ### Kennedy says “would merge”
 
@@ -283,11 +308,11 @@ The repository allows preview comments only. Alice sends a valid command and Ken
 
 ## Who gets a review request?
 
-Alice opens a draft Runtime PR. Someone manually requests Fred, and Charles reviews the draft. Kennedy waits until Alice marks it ready. Alice later adds a shared file, so the PR now touches Ops too.
+Alice, a Runtime maintainer, opens a draft PR in her own area. Someone manually requests Fred, the trusted contributor. Charles, a Runtime reviewer, reviews the draft. Kennedy waits until Alice marks it ready. Alice later adds a file shared with Ops.
 
 ### All reviewers
 
-With `all`, Kennedy requests the Runtime team and Diane when the PR becomes ready. Alice is the author, and Charles already reviewed that commit. After the push, Kennedy adds the Ops team, Bob and Charles. Charles’s old review applies to the previous commit.
+With `all`, Kennedy requests the Runtime team and Diane, the other Runtime reviewer. Alice is the author, and Charles already reviewed that commit. After the push, Kennedy adds the Ops team, Bob and Charles. Bob maintains Ops. Charles’s earlier review applies to the old commit.
 
 ### Maintainers and teams
 
