@@ -1,5 +1,7 @@
 # Dynamo Enhancement Proposals
 
+> **Archived / Moved:** Dynamo Enhancement Proposals (DEPs) now live in [ai-dynamo/dynamo](https://github.com/ai-dynamo/dynamo/issues/new?template=dep.yml) and the public [ai-dynamo Community Drive DEP folder](https://drive.google.com/drive/folders/1z5Kgfks8hvKhCIqXLjTV4dOqUEiDl6vl). See the [Contributor Hub](https://ai-dynamo.org/contributing.html) for the current contribution and DEP workflow.
+
 Enhancement Proposals and Architecture Decisions
 
 
