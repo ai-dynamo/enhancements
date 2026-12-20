@@ -20,7 +20,7 @@
 
 **Pull Request**: [enhancements#105](https://github.com/ai-dynamo/enhancements/pull/105)
 
-**Implementation PR / Tracking Issue**: [DIS-3572](https://linear.app/nvidia/issue/DIS-3572), [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677), [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), [#711](https://github.com/ai-dynamo/frontend-crates/pull/711), [#739](https://github.com/ai-dynamo/frontend-crates/pull/739), [#710](https://github.com/ai-dynamo/frontend-crates/pull/710), [#711](https://github.com/ai-dynamo/frontend-crates/pull/711)
+**Implementation PR / Tracking Issue**: [DIS-3572](https://linear.app/nvidia/issue/DIS-3572), [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677), [#678](https://github.com/ai-dynamo/frontend-crates/pull/678), [#711](https://github.com/ai-dynamo/frontend-crates/pull/711), [#739](https://github.com/ai-dynamo/frontend-crates/pull/739), [#710](https://github.com/ai-dynamo/frontend-crates/pull/710)
 
 # Summary
 
@@ -29,9 +29,9 @@ frontend-crates CI got about 5 times slower since June, and every push pays for 
 ![CI time, CI runs, and PRs per week, through 2026-12-11](NNNN_images/ci_summary_3up_2026-12-11_382ce38.png)
 
 * **The problem:** a typical CI run went from about 5 minutes in June to about 28 in early December. Most runs are re-pushes to an open PR (1,974 of 2,546 PR runs), and each one reruns everything.
-* **Early results:** on today's `main`, a full CI run with [#678](https://github.com/ai-dynamo/frontend-crates/pull/678) took 16.9 minutes instead of 26.5 with [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) alone, before Bazel had any cache. A re-push that changed nothing reran 0 of 105 Bazel test targets, and `bazel-rust` took 1.2 minutes instead of 13.5. A README-only push reran 0 tests. A release-plz version bump reruns 2 of 119 test targets instead of 22. With conformance fixtures moved into per-family Bazel targets, the latest #678 run took 13.5 minutes.
+* **Measured results:** [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) and [#678](https://github.com/ai-dynamo/frontend-crates/pull/678) merged on 2026-12-17. I replayed the last 20 PRs merged before them on one machine, and 17 gave valid runs: the old Cargo `rust` job averaged 22.6 min, and Bazel plus the smaller Cargo job averaged 8.7 min, about 2.6x faster. A v1 parser change reruns 15 of 237 Bazel test targets in 4.2 min and no v2 tests. A v2 parser change reruns 43 in 7.5 min and no v1 tests. Before Bazel, both ran every test in about 25 min.
 * **What stays the same:** Cargo still owns dependencies, releases, and local builds. A daily run on `main` still runs every test with no cache, plus the full Cargo suite.
-* **What's next:** land #677 and #678 so `main` builds a Bazel cache. Conformance fixtures now run as one Bazel target per parser family, so a push only reruns the families it touches. That leaves the trimmed Cargo `rust` job (11.8 minutes on the latest #678 run) as the longest job. Next is moving its capture tests, which need git history, into Bazel.
+* **What's next:** the smaller Cargo `rust` job (about 10.3 min) is now the longest job, so the next step is moving the rest of it into Bazel. After that, per-family v2 targets, so a v2 change reruns only that family's tests.
 
 The full CI history and how it was measured are in [Appendix B](#appendix-b-frontend-crates-ci-build-time-may-to-december-2026).
 
@@ -140,8 +140,8 @@ This is a model, not a CI measurement. I replayed the 1,717 CI runs from the las
 
 | Step | What | Status |
 | -- | -- | -- |
-| 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `tools/bazel/ci.sh scope` hook so later changes are script-only | Green, waiting for approval |
-| 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Green, lands after #677 |
+| 1 | [frontend-crates#677](https://github.com/ai-dynamo/frontend-crates/pull/677): add the Bazel job and the one devops-reviewed workflow change, including a `tools/bazel/ci.sh scope` hook so later changes are script-only | Merged 2026-12-17 |
+| 2 | [frontend-crates#678](https://github.com/ai-dynamo/frontend-crates/pull/678): move Cargo's checks into Bazel | Merged 2026-12-17 |
 | 3 | [frontend-crates#711](https://github.com/ai-dynamo/frontend-crates/pull/711), which absorbed #704: split v2 tests and conformance per parser family, make conformance reproducible from explicit inputs, and reuse a passing replay on repeat pushes (no Bazel changes) | Merged 2026-12-04 |
 | 4 | Per-family Bazel targets, generated BUILD files, conformance inputs declared in Bazel, and `tools/bazel/ci.sh scope` asking the graph which checks a push affects | Next |
 | 5 | Conformance speedups: [frontend-crates#710](https://github.com/ai-dynamo/frontend-crates/pull/710) rebalances the slow conformance shards (measured on CI: viewer shards 3.8-6.2 min and native-browser shards 3.1-4.5 min, down from 15.0-17.1 min), and [frontend-crates#739](https://github.com/ai-dynamo/frontend-crates/pull/739) fixes the post-merge capture job, whose last 8 runs failed after 114.8 to 155.5 min each | #710 merged 2026-12-02; #739 in progress. The graph-based conformance skip is ready locally, stacked on #678 |
