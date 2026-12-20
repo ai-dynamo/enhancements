@@ -88,7 +88,7 @@ After the first workflow change, tuning which jobs run **SHOULD** happen in repo
 
 Bazel keeps a map of what every test reads: source files, crates, and fixture folders. When a push lands, Bazel follows the arrows from the changed files. Everything the arrows reach reruns; everything else is reused from the cache. Splitting the code, tests, and conformance per parser family makes those chains short.
 
-A worked example, with what reruns for a Nemotron fix, is in [Appendix A](#appendix-a-worked-example-and-what-has-to-land).
+A measured example, where a v1 parser change runs no v2 tests and a v2 change runs no v1 tests, is in [Appendix A](#appendix-a-worked-example-and-what-has-to-land).
 
 ## Results so far (measured on CI)
 
@@ -99,9 +99,33 @@ A worked example, with what reruns for a Nemotron fix, is in [Appendix A](#appen
 * PR re-pushes, with each PR keeping its own Bazel cache: `bazel-rust` reran 7 of 105 test targets in 5.0 min after a CI-script change, and 0 of 105 in 1.2 min after a push that changed nothing, versus 13.5 min with no cache. The whole run stayed at about 19.7 min both times, because the Cargo `rust` job (14.0 and 17.9 min) and `conformance-fixtures` (18.0 and 9.8 min) are now the long jobs.
 * Cache budget: the repository's GitHub Actions cache limit went from 10 GB to 50 GB on 2026-12-01. Each open PR keeps one pruned Bazel entry (about 1.4 GB). A workflow that never runs PR code deletes a PR's older entries after each run and all of them when the PR closes, so the PR entries don't push out `main`'s. Cargo's own caches are about 6.4 GB each and are most of the 47.5 GB in use today.
 * With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
-* Today a v2 parser edit still reruns 49 of 119 Bazel test targets because each crate is one target. The per-family targets in step 4 of the rollout fix that.
+* A v2 parser edit still reruns all of v2's test targets (28 of 29 in the [Appendix A](#appendix-a-worked-example-and-what-has-to-land) example) because v2 is one crate. The per-family targets in step 4 of the rollout fix that.
 * Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
 * A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
+
+## Replaying the last 20 PRs before Bazel (measured on one machine)
+
+On the same machine, the old Cargo `rust` job took 22.6 min on average and Bazel plus the smaller Cargo job took 8.7 min, about 2.6x faster. I took the last 20 PRs merged before #677 and replayed the files each one changed onto today's `main`. Both versions ran on one machine (an i9-14900K held to 8 CPUs, like the CI runner), and every run started from `main`'s cached results, like CI does. For each PR, the "before" run used the same `rust` job mode CI used back then: `all` for most PRs, and the smaller `multimodal` mode for the two multimodal-only PRs.
+
+| 17 PRs (3 left out, see below) | `rust` job on CI back then (range) | This machine, before Bazel (average) | This machine, after Bazel (average) |
+| -- | -- | -- | -- |
+| All 17 | 13.0-47.9 min | 22.6 min | 8.7 min |
+| Rust code (10 PRs) | 13.0-47.9 min | 21.0 min | 8.6 min |
+| `Cargo.toml` or `Cargo.lock` (2 PRs) | 27.7-41.3 min | 25.0 min | 10.3 min |
+| CI scripts, workflow, or `CODEOWNERS` (3 PRs) | 26.3-41.5 min | 24.7 min | 6.8 min |
+| Python (1 PR) | 23.0 min | 24.8 min | 10.4 min |
+| Conformance fixture data (1 PR) | 38.2 min | 24.7 min | 10.3 min |
+| Re-push with nothing changed | not measured | 24.2 min | 11.9 min |
+
+The CI column swings a lot, so I don't compare against its average. In 7 of the 15 full runs, CI found an exact cached build and the job averaged 29.5 min. In the other 8 it didn't, and the job averaged 38.2 min. The two multimodal-only PRs ran the smaller job and took 13.0 and 15.4 min. The job also picked up more steps between Dec 11 and Dec 15, and runs landed on 5 different runners. On one machine with a warm cache, the same old job took 24.6 to 25.2 min every time, so the before and after columns from this machine are the fair comparison.
+
+The Cargo job that's left is now the slow part. It took about 10.3 min in 14 of the 17 PRs, while the Bazel job averaged 3.6 min. The two multimodal PRs (#792, #793) and the `CODEOWNERS` change (#819) didn't need the Cargo job at all and finished in 0.1 to 1.8 min, versus 5.0 to 24.6 min before. Moving the rest of that Cargo job into Bazel is the next big cut. Per-PR numbers are in [Appendix C](#appendix-c-per-pr-replay-numbers).
+
+Caveats:
+
+* #780, #805, and #822 are left out. The replay appends a blank line or comment to each changed file, and those PRs change fixtures that tests compare byte for byte, so the replay itself broke those tests.
+* Several Rust PRs reran only the formatting and doc tests in Bazel (0.4 min). I think Bazel reused the rest because an appended comment didn't change the compiled crate. A real code change would take longer, about 4 to 8 min like the examples in Appendix A. That doesn't change the after column for those PRs, because the 10.3 min Cargo job is longer either way. It does for #792 (1.1 min), which would be closer to #793's 1.8 min.
+* This covers the `rust` job only. The conformance jobs aren't in these numbers.
 
 ## Modeled over the last 8 weeks
 
@@ -207,11 +231,15 @@ Buck2 with reindeer and Nix with crane can also cache per crate from Cargo metad
 
 # Appendix A: worked example and what has to land
 
-## Example: a Nemotron parser fix plus a Nemotron conformance YAML change
+## Example: a v1 parser change runs no v2 tests, and the reverse
 
-One push fixes the Nemotron parser and updates a Nemotron conformance YAML file (`families/nemotron_v3/`). Only Nemotron's chain reruns: Nemotron's tests and parity check, Nemotron's fixture checks, and the website checks that read the fixtures, plus the registry checks that cover every parser by design. GPT-OSS, GLM, Kimi, DeepSeek, and the 12 other parsers keep their cached results, and so do their tests and conformance. Docs like README.md aren't read by any test.
+A push that changes one v1 parser file reruns 15 of 237 Bazel test targets in 4.2 min, and none of them are v2 tests. A push that changes one v2 parser file reruns 43 of 237 in 7.5 min, and none of them are v1 tests. Before Bazel, both pushes ran the whole Cargo job, every crate and every test, in about 25 min.
 
-**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; purple = runs on every push; blue = runs on main only, not on PRs; grey = no test reads it. Each check shows its estimated number of tests and time.
+That works because `parsers/v1` and `parsers/v2` are separate crates, and Bazel's graph shows that nothing in v2 reads v1's code. A v1 change reruns v1's tests and the `server` tests, because `server` uses v1. A v2 change reruns v2's tests, the conformance checks that call v2, and the `server` and `renderer` tests that use v2.
+
+I measured both on one machine (an i9-14900K held to 8 CPUs, like the CI runner), starting from `main`'s cached results. The v1 file is `parsers/v1/src/tool_calling/xml/minimax_m3_parser.rs` and the v2 file is `parsers/v2/src/tool_calling/qwen3_coder.rs`.
+
+**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; purple = runs on every push; blue = runs on main only, not on PRs; grey = no test reads it. Each box shows the measured number of test targets and time.
 
 **Legend**
 
@@ -254,57 +282,77 @@ flowchart LR
   classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
 ```
 
-**What reruns: a Nemotron code fix plus a Nemotron YAML change**
+**What reruns: one v1 parser file changed**
 
 ```mermaid
 flowchart LR
-  core["Shared parser core"]:::cached
-  nemo["Parser: Nemotron (edited)"]:::changed
-  gptoss["Parser: GPT-OSS"]:::cached
-  glm["Parser: GLM"]:::cached
-  kimi["Parser: Kimi"]:::cached
-  deepseek["Parser: DeepSeek"]:::cached
-  rest["Parsers: 12 others"]:::cached
-  nemofix["Data: Nemotron YAML (edited)"]:::changed
-  otherfix["Data: other parsers' YAML"]:::cached
+  v1src["parsers/v1: MiniMax M3 parser (edited)"]:::changed
+  v2src["parsers/v2"]:::cached
+  fix["Conformance YAML"]:::cached
 
-  subgraph BazelJob["bazel-rust job"]
+  subgraph BazelJob["bazel-rust job: 15 of 237 targets, 4.2 min"]
     direction TB
-    coretests["Shared core tests<br/>~300 tests, cached"]:::cached
-    nemocheck["Nemotron tests + parity + clippy<br/>~100 tests, ~1.0 min"]:::rerun
-    gptosscheck["GPT-OSS tests + parity<br/>~100 tests, cached"]:::cached
-    glmcheck["GLM tests + parity<br/>~100 tests, cached"]:::cached
-    kimicheck["Kimi tests + parity<br/>~100 tests, cached"]:::cached
-    deepseekcheck["DeepSeek tests + parity<br/>~100 tests, cached"]:::cached
-    restcheck["Other parsers' tests + parity<br/>~1,000 tests, cached"]:::cached
-    registry["Registry checks (cover every parser)<br/>~50 tests, ~1.0 min"]:::rerun
+    v1t["v1 tests<br/>10 of 14 targets rerun<br/>longest: parsers_v1_unit_test, 3.6 min"]:::rerun
+    srv["server tests (server uses v1)<br/>3 targets rerun"]:::rerun
+    v2t["v2 tests<br/>0 of 29 targets, cached"]:::cached
+    conf["Conformance checks<br/>0 of 51 targets, cached"]:::cached
+    hyg["rustfmt + cargo-machete<br/>2 targets"]:::always
   end
 
-  subgraph ConfJob["conformance jobs"]
-    direction TB
-    nemopy["Nemotron fixture checks<br/>~100 tests, ~1.0 min"]:::rerun
-    otherpy["Other fixture checks<br/>~2,900 tests, cached"]:::cached
-    site["Website build + browser checks<br/>~250 tests, ~6.2 + ~6.0-8.0 min"]:::rerun
-  end
-
-  core --> coretests
-  core --> nemo & gptoss & glm & kimi & deepseek & rest
-  nemo --> nemocheck
-  gptoss --> gptosscheck
-  glm --> glmcheck
-  kimi --> kimicheck
-  deepseek --> deepseekcheck
-  rest --> restcheck
-  nemo & gptoss & glm & kimi & deepseek & rest --> registry
-  nemofix --> nemocheck
-  nemofix --> nemopy
-  otherfix --> otherpy
-  nemofix & otherfix --> site
+  v1src --> v1t
+  v1src --> srv
+  v2src --> v2t
+  v2src --> conf
+  fix --> conf
 
   classDef changed fill:#f8d0d0,stroke:#c33,color:#000
   classDef rerun fill:#fde2b8,stroke:#c80,color:#000
   classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
 ```
+
+**What reruns: one v2 parser file changed**
+
+```mermaid
+flowchart LR
+  v1src["parsers/v1"]:::cached
+  v2src["parsers/v2: Qwen3 Coder parser (edited)"]:::changed
+  fix["Conformance YAML"]:::cached
+
+  subgraph BazelJob["bazel-rust job: 43 of 237 targets, 7.5 min"]
+    direction TB
+    v1t["v1 tests<br/>0 of 14 targets, cached"]:::cached
+    v2t["v2 tests<br/>28 of 29 targets rerun"]:::rerun
+    conf["Conformance checks that call v2<br/>8 of 51 targets rerun"]:::rerun
+    srv["server + renderer tests (use v2)<br/>5 targets rerun"]:::rerun
+    hyg["rustfmt + cargo-machete<br/>2 targets"]:::always
+  end
+
+  v1src --> v1t
+  v2src --> v2t
+  v2src --> conf
+  v2src --> srv
+  fix --> conf
+
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+```
+
+| What a push changes (measured) | Before Bazel: Cargo `rust` job | After: Bazel targets rerun | v1 targets | v2 targets | Conformance targets | After: Bazel time | After: test time, added up |
+| -- | -- | -- | -- | -- | -- | -- | -- |
+| One v1 parser file | 25.1 min, every test | 15 of 237 | 10 of 14 | 0 of 29 | 0 of 51 | 4.2 min | 5.1 min |
+| One v2 parser file | 24.6-25.2 min, every test | 43 of 237 | 0 of 14 | 28 of 29 | 8 of 51 | 7.5 min | 18.4 min |
+| One Kimi K2 conformance YAML file | 24.6-25.2 min, every test | 10 of 237 | 0 of 14 | 0 of 29 | 10 of 51 | 6.6 min | 10.2 min |
+| Multimodal only (#793) | 5.4 min, multimodal tests only | 9 of 237 | 0 of 14 | 0 of 29 | 0 of 51 | 1.8 min | 1.9 min |
+| Nothing cached yet (all of `main`) | 24.2 min, every test | 237 of 237 | 14 of 14 | 29 of 29 | 51 of 51 | 14.7 min | 33.2 min |
+
+The smaller Cargo job still runs next to Bazel for the v1 and v2 changes and took 10.3 min for the v1 change, so today it sets the wait. A multimodal-only push doesn't need it. "Test time, added up" is every rerun target's time as if they ran one after another.
+
+Splitting per parser family already works for test files and fixtures. The Kimi K2 YAML change reran 10 of 51 conformance targets: Kimi's own fixture check, the shared parity checks, and `fixture_cross_family`. That last one took 5.5 min and reruns on any family's YAML, so it's the next target to split. Inside v2, any source change still reruns all of v2's tests, because v2 is one crate. The per-family targets in step 4 of the rollout fix that.
+
+**Estimate for the end state of the rollout (not measured)**
 
 | What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel end state (estimate): tests run | Bazel end state (estimate): serial time | Bazel end state (estimate): parallel on CI |
 | -- | -- | -- | -- | -- | -- | -- | -- |
@@ -313,7 +361,7 @@ flowchart LR
 | One parser's code only (Kimi) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~200 | 1.5-2.5 min | 5.0-8.0 min |
 | One parser's code only (DeepSeek V4) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150 | 1.0-2.0 min | 5.0-8.0 min |
 | One parser's conformance YAML only (`families/nemotron_v3/`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~350 | 70.0-75.0 min | 13.0-16.0 min |
-| Nemotron code + Nemotron YAML in one push (the diagram above) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~500 | 72.0-77.0 min | 13.0-16.0 min |
+| Nemotron code + Nemotron YAML in one push | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~500 | 72.0-77.0 min | 13.0-16.0 min |
 | Shared parser code | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~1,700 | ~11.0 min | 10.0-14.0 min |
 | Nothing cached yet (cold start) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~7,300 | ~225.0 min | 25.0-30.0 min |
 
@@ -481,3 +529,30 @@ Also: the daily median dipped to about 12 minutes on Oct 27 and Oct 28, then ros
 * Before/after windows for changes overlap with other merges and with runner contention. They are not causal.
 * Not measured: time spent by humans waiting for review, Bazel cache hit rates, cost in dollars, which files each PR touched (so the share of docs-only or single-parser pushes is not measured here), and test counts. The DEP's own numbers (70 of 200 commits are release-plz, etc.) were not re-checked.
 * Job minutes are the sum of job durations. They are a compute proxy, not a billing figure.
+
+# Appendix C: per-PR replay numbers
+
+Measured on one machine (an i9-14900K held to 8 CPUs), each run starting from `main`'s cached results. "CI" is the `rust` job time from each PR's last CI run, and "cache" says whether that run found an exact cached build. "Before" is the old Cargo `rust` job in the mode CI used for that PR. "After" is the longer of the Bazel job and the smaller Cargo job, which run side by side; the smaller Cargo job only runs when the push needs it.
+
+| PR | What it changed | CI, before | CI cache | This machine, before | Bazel targets rerun | Bazel time | Smaller Cargo job | This machine, after |
+| -- | -- | -- | -- | -- | -- | -- | -- | -- |
+| #820 | renderer, Rust | 39.6 min | miss | 25.0 min | 14 of 237 | 0.4 min | 10.3 min | 10.3 min |
+| #824 | v2 feature gate, `Cargo.toml` | 41.3 min | miss | 25.1 min | 78 of 237 | 8.4 min | 10.4 min | 10.4 min |
+| #844 | tokenizers, Rust | 47.9 min | miss | 25.0 min | 7 of 237 | 0.4 min | 10.4 min | 10.4 min |
+| #795 | conformance captures, YAML | 38.2 min | hit | 24.7 min | 42 of 237 | 5.8 min | 10.3 min | 10.3 min |
+| #838 | renderer, Rust | 38.5 min | miss | 24.7 min | 14 of 237 | 0.4 min | 10.2 min | 10.2 min |
+| #807 | tokenizers, `Cargo.toml` | 27.7 min | miss | 24.8 min | 49 of 237 | 6.4 min | 10.3 min | 10.3 min |
+| #780 | v2 + fixtures (left out) | 36.4 min | hit | invalid | 78 of 237 | invalid | invalid | invalid |
+| #793 | multimodal, Rust + JSON | 15.4 min | hit | 5.4 min (multimodal mode) | 9 of 237 | 1.8 min | not needed | 1.8 min |
+| #816 | conformance, Python | 23.0 min | hit | 24.8 min | 42 of 237 | 5.4 min | 10.4 min | 10.4 min |
+| #808 | renderer, Rust | 37.0 min | hit | 24.7 min | 14 of 237 | 0.4 min | 10.2 min | 10.2 min |
+| #778 | v2 registry, Rust | 32.1 min | hit | 24.9 min | 80 of 237 | 7.8 min | 10.4 min | 10.4 min |
+| #822 | v1 fixtures (left out) | 30.8 min | hit | invalid | 10 of 237 | invalid | invalid | invalid |
+| #805 | v1 parser + fixtures (left out) | 35.4 min | hit | invalid | 86 of 237 | invalid | invalid | invalid |
+| #817 | v2 structural tag, Rust | 33.7 min | miss | 25.1 min | 43 of 237 | 3.5 min | 10.4 min | 10.4 min |
+| #800 | renderer, Rust | 23.7 min | hit | 25.1 min | 14 of 237 | 0.4 min | 10.3 min | 10.3 min |
+| #818 | CI workflow | 41.5 min | miss | 24.8 min | 35 of 237 | 4.8 min | 10.2 min | 10.2 min |
+| #799 | CI script | 35.7 min | miss | 24.6 min | 42 of 237 | 5.9 min | 10.2 min | 10.2 min |
+| #819 | `CODEOWNERS` | 26.3 min | hit | 24.6 min | 0 of 237 | 0.1 min | not needed | 0.1 min |
+| #792 | multimodal, Rust | 13.0 min | miss | 5.0 min (multimodal mode) | 3 of 237 | 1.1 min | not needed | 1.1 min |
+| #754 | v2 Solar Open2 parser + fixtures | 26.2 min | hit | 25.2 min | 78 of 237 | 8.3 min | 10.4 min | 10.4 min |
