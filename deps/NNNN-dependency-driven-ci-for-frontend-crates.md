@@ -344,24 +344,17 @@ flowchart LR
 | -- | -- | -- | -- | -- | -- | -- | -- |
 | One v1 parser file | 25.1 min, every test | 15 of 237 | 10 of 14 | 0 of 29 | 0 of 51 | 4.2 min | 5.1 min |
 | One v2 parser file | 24.6-25.2 min, every test | 43 of 237 | 0 of 14 | 28 of 29 | 8 of 51 | 7.5 min | 18.4 min |
-| One Kimi K2 conformance YAML file | 24.6-25.2 min, every test | 10 of 237 | 0 of 14 | 0 of 29 | 10 of 51 | 6.6 min | 10.2 min |
 | Multimodal only (#793) | 5.4 min, multimodal tests only | 9 of 237 | 0 of 14 | 0 of 29 | 0 of 51 | 1.8 min | 1.9 min |
 | Nothing cached yet (all of `main`) | 24.2 min, every test | 237 of 237 | 14 of 14 | 29 of 29 | 51 of 51 | 14.7 min | 33.2 min |
 
 The smaller Cargo job still runs next to Bazel for the v1 and v2 changes and took 10.3 min for the v1 change, so today it sets the wait. A multimodal-only push doesn't need it. "Test time, added up" is every rerun target's time as if they ran one after another.
-
-Splitting per parser family already works for test files and fixtures. The Kimi K2 YAML change reran 10 of 51 conformance targets: Kimi's own fixture check, the shared parity checks, and `fixture_cross_family`. That last one took 5.5 min and reruns on any family's YAML, so it's the next target to split. Inside v2, any source change still reruns all of v2's tests, because v2 is one crate. The per-family targets in step 4 of the rollout fix that.
 
 **Estimate for the end state of the rollout (not measured)**
 
 | What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel end state (estimate): tests run | Bazel end state (estimate): serial time | Bazel end state (estimate): parallel on CI |
 | -- | -- | -- | -- | -- | -- | -- | -- |
 | Docs only (`*.md`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | 0 | 0.0 min | 1.0-3.0 min |
-| One parser's code only (Nemotron) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150 | 1.0-2.0 min | 5.0-8.0 min |
-| One parser's code only (Kimi) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~200 | 1.5-2.5 min | 5.0-8.0 min |
-| One parser's code only (DeepSeek V4) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150 | 1.0-2.0 min | 5.0-8.0 min |
-| One parser's conformance YAML only (`families/nemotron_v3/`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~350 | 70.0-75.0 min | 13.0-16.0 min |
-| Nemotron code + Nemotron YAML in one push | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~500 | 72.0-77.0 min | 13.0-16.0 min |
+| One conformance YAML file | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~350 | 70.0-75.0 min | 13.0-16.0 min |
 | Shared parser code | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~1,700 | ~11.0 min | 10.0-14.0 min |
 | Nothing cached yet (cold start) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~7,300 | ~225.0 min | 25.0-30.0 min |
 
