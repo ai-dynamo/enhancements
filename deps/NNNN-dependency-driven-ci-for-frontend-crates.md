@@ -28,7 +28,16 @@ frontend-crates CI got about 5 times slower since June, and every push pays for 
 
 ![CI time, CI runs, and PRs per week, through 2026-12-11](NNNN_images/ci_summary_3up_2026-12-11_382ce38.png)
 
+```mermaid
+xychart-beta
+  title "rust job, last 17 PRs before Bazel (minutes)"
+  x-axis ["CI back then (median)", "Same machine, before Bazel", "Same machine, after Bazel"]
+  y-axis "Minutes" 0 --> 40
+  bar [33.7, 22.6, 8.7]
+```
+
 * **The problem:** a typical CI run went from about 5 minutes in June to about 28 in early December. Most runs are re-pushes to an open PR (1,974 of 2,546 PR runs), and each one reruns everything.
+* **What Bazel does:** it knows what every test reads. A push reruns only the tests whose inputs changed and reuses every other test's earlier pass.
 * **Measured results:** [#677](https://github.com/ai-dynamo/frontend-crates/pull/677) and [#678](https://github.com/ai-dynamo/frontend-crates/pull/678) merged on 2026-12-17. I replayed the last 20 PRs merged before them on one machine, and 17 gave valid runs: the old Cargo `rust` job averaged 22.6 min, and Bazel plus the smaller Cargo job averaged 8.7 min, about 2.6x faster. A v1 parser change reruns 15 of 237 Bazel test targets in 4.2 min and no v2 tests. A v2 parser change reruns 43 in 7.5 min and no v1 tests. Before Bazel, both ran every test in about 25 min.
 * **What stays the same:** Cargo still owns dependencies, releases, and local builds. A daily run on `main` still runs every test with no cache, plus the full Cargo suite.
 * **What's next:** the smaller Cargo `rust` job (about 10.3 min) is now the longest job, so the next step is moving the rest of it into Bazel. After that, per-family v2 targets, so a v2 change reruns only that family's tests.
@@ -38,6 +47,13 @@ The full CI history and how it was measured are in [Appendix B](#appendix-b-fron
 # Motivation
 
 Every push pays the full cost, even a one-line fix or a README edit. Cargo caches compiled code, but it doesn't remember that a test already passed. So it reruns about 4,000 Rust tests plus about 20 minutes of conformance checks every time.
+
+```mermaid
+flowchart LR
+  push(["Any push:<br/>one-line fix, README edit,<br/>version bump"]):::changed --> all["Cargo reruns every test<br/>~4,000 Rust tests<br/>+ ~20 min of conformance"]:::rerun --> wait["You wait 25-38 min"]:::rerun
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+```
 
 It gets worse as we add parsers. We have 17 v2 tool-call parser families today; vLLM has about 55 and SGLang about 42. Fixing one parser shouldn't rerun all of them.
 
@@ -86,28 +102,182 @@ After the first workflow change, tuning which jobs run **SHOULD** happen in repo
 
 ## How it works
 
-Bazel keeps a map of what every test reads: source files, crates, and fixture folders. When a push lands, Bazel follows the arrows from the changed files. Everything the arrows reach reruns; everything else is reused from the cache. Splitting the code, tests, and conformance per parser family makes those chains short.
+Bazel keeps a map of what every test reads: source files, crates, and fixture folders. When a push lands, Bazel follows the arrows from the changed files. Everything the arrows reach reruns. Everything else has the same inputs as a run that already passed, so Bazel reuses that pass.
 
-A measured example, where a v1 parser change runs no v2 tests and a v2 change runs no v1 tests, is in [Appendix A](#appendix-a-worked-example-and-what-has-to-land).
+**Legend**
 
-## Results so far (measured on CI)
+```mermaid
+flowchart LR
+  L1["Changed in this push"]:::changed ~~~ L2["Reruns"]:::rerun ~~~ L3["Reused from cache, 0.0 min"]:::cached ~~~ L4["Runs on every push"]:::always ~~~ L5b["Runs on main only, not on PRs"]:::mainonly ~~~ L5["No test reads it"]:::neutral
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
+  classDef neutral fill:#eeeeee,stroke:#999,color:#000
+```
 
-* Whole CI run on today's `main`: 16.9 min with #678 versus 26.5 min with #677 alone, one run each, both with an empty Bazel cache.
-* Conformance fixtures in Bazel (#678 head `0f4124a8f`, [run 49198393979](https://github.com/ai-dynamo/frontend-crates/actions/runs/49198393979)): the whole run took 13.5 min. `bazel-rust` ran 42 of 229 test targets in 10.1 min and reused the rest from the PR's cache. The leftover `conformance-fixtures` job only runs the 40 test functions Bazel can't sandbox yet (they need git history, Node, or a browser), and it took 1.3 min instead of 9.8 to 18.0 min. Cargo `rust` took 11.8 min and is now the longest job.
-* Conformance skip (local prototype, stacked on #678): replayed over the last 100 non-release commits on `main`, 35 would skip `conformance-fixtures`, which averaged 17.1 min over 5 recent `main` runs. A Bazel query error or an unmapped path runs conformance, so 35 is conservative.
-* README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
-* PR re-pushes, with each PR keeping its own Bazel cache: `bazel-rust` reran 7 of 105 test targets in 5.0 min after a CI-script change, and 0 of 105 in 1.2 min after a push that changed nothing, versus 13.5 min with no cache. The whole run stayed at about 19.7 min both times, because the Cargo `rust` job (14.0 and 17.9 min) and `conformance-fixtures` (18.0 and 9.8 min) are now the long jobs.
-* Cache budget: the repository's GitHub Actions cache limit went from 10 GB to 50 GB on 2026-12-01. Each open PR keeps one pruned Bazel entry (about 1.4 GB). A workflow that never runs PR code deletes a PR's older entries after each run and all of them when the PR closes, so the PR entries don't push out `main`'s. Cargo's own caches are about 6.4 GB each and are most of the 47.5 GB in use today.
-* With the checks moved into Bazel, the remaining Cargo job takes about 10 min instead of 29.
-* A v2 parser edit still reruns all of v2's test targets (28 of 29 in the [Appendix A](#appendix-a-worked-example-and-what-has-to-land) example) because v2 is one crate. The per-family targets in step 4 of the rollout fix that.
-* Replaying a real release-plz commit (version bumps, `Cargo.lock`, `CHANGELOG.md` only) reran 22 of 119 test targets; with version strings and changelogs dropped from test inputs in #678 it reruns 2 of 119 (`cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose), about 0.3 min.
-* A per-family Hermes test target (65 tests) runs in 0.2 min, versus 4.6 min for the whole `parsers/v2` test target (1,153 tests). It saves CI time once the parser registry stops naming every parser, so the whole-crate target can move to the daily run.
+**The idea in one picture: a push edits one v1 file**
 
-## Replaying the last 20 PRs before Bazel (measured on one machine)
+```mermaid
+flowchart LR
+  subgraph Files["Files in the repo"]
+    direction TB
+    f1["parsers/v1 source (edited)"]:::changed
+    f2["parsers/v2 source"]:::cached
+    f3["Conformance YAML"]:::cached
+    f4["README.md"]:::neutral
+  end
+  subgraph Graph["What Bazel builds and tests"]
+    direction TB
+    v1lib["v1 library"]:::rerun
+    v2lib["v2 library"]:::cached
+    v1t["v1 tests"]:::rerun
+    srv["server tests<br/>(server uses v1 and v2)"]:::rerun
+    v2t["v2 tests"]:::cached
+    conf["Conformance checks"]:::cached
+  end
+  f1 --> v1lib
+  v1lib --> v1t
+  v1lib --> srv
+  f2 --> v2lib
+  v2lib --> v2t
+  v2lib --> srv
+  v2lib --> conf
+  f3 --> conf
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef neutral fill:#eeeeee,stroke:#999,color:#000
+```
 
-On the same machine, the old Cargo `rust` job took 22.6 min on average and Bazel plus the smaller Cargo job took 8.7 min, about 2.6x faster. I took the last 20 PRs merged before #677 and replayed the files each one changed onto today's `main`. Both versions ran on one machine (an i9-14900K held to 8 CPUs, like the CI runner), and every run started from `main`'s cached results, like CI does. For each PR, the "before" run used the same `rust` job mode CI used back then: `all` for most PRs, and the smaller `multimodal` mode for the two multimodal-only PRs.
+The arrows come from the `BUILD.bazel` files. Each test target lists what it reads, and the links between our crates are generated from `cargo metadata`, so nobody keeps them by hand. README.md has no arrows because no test reads it.
 
-| 17 PRs (3 left out, see below) | `rust` job on CI back then (range) | This machine, before Bazel (average) | This machine, after Bazel (average) |
+Why trust the reuse? Tests run in Bazel's sandbox, so a test that reads a file it didn't declare fails instead of quietly passing. A daily run on `main` reruns every test with no cache at all. And when Bazel can't answer which tests a push affects, CI runs everything.
+
+**How CI runs a push**
+
+```mermaid
+flowchart LR
+  push(["Push or PR update"]):::always
+  setup["Runner start, checkout with LFS,<br/>cache restore, Bazel startup<br/>~1.0-2.0 min"]:::always
+  prchecks["PR title + DCO sign-off checks<br/>~0.1 min"]:::always
+  scope["CI action: prepare<br/>tools/bazel/ci.sh scope asks Bazel<br/>which checks this push affects"]:::always
+  bazeljob["CI job: bazel-rust<br/>Rust tests, parity, rustfmt, clippy,<br/>cargo-deny, cargo-machete"]:::always
+  confjob["CI job: conformance<br/>Python fixture checks, website build,<br/>browser checks"]:::always
+  release["main only: release changed crates<br/>to crates.io (Cargo + release-plz)"]:::mainonly
+  pages["main only: deploy the conformance<br/>website to GitHub Pages"]:::mainonly
+
+  push --> setup
+  push --> prchecks
+  docs["Docs-only push (README.md, other *.md):<br/>no test reads them, so only the<br/>purple steps run, ~1.0-3.0 min"]:::neutral
+  push -.-> docs
+  setup --> scope
+  scope --> bazeljob
+  scope --> confjob
+  bazeljob --> release
+  confjob --> pages
+
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+  classDef neutral fill:#eeeeee,stroke:#999,color:#000
+  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
+```
+
+## Example: a v1 change runs no v2 tests, and the reverse
+
+`parsers/v1` and `parsers/v2` are separate crates, and nothing in v2 reads v1's code. So a v1 fix reruns v1's tests plus the `server` tests that use v1. A v2 fix reruns v2's tests, the conformance checks that call v2, and the `server` and `renderer` tests that use v2. Before Bazel, both pushes ran every crate and every test.
+
+I measured both on one machine (an i9-14900K held to 8 CPUs, like the CI runner), starting from `main`'s cached results. The v1 file is `parsers/v1/src/tool_calling/xml/minimax_m3_parser.rs` and the v2 file is `parsers/v2/src/tool_calling/qwen3_coder.rs`.
+
+**What reruns: one v1 parser file changed**
+
+```mermaid
+flowchart LR
+  v1src["parsers/v1: MiniMax M3 parser (edited)"]:::changed
+  v2src["parsers/v2"]:::cached
+  fix["Conformance YAML"]:::cached
+
+  subgraph BazelJob["bazel-rust job: 15 of 237 targets, 4.2 min"]
+    direction TB
+    v1t["v1 tests<br/>10 of 14 targets rerun<br/>longest: parsers_v1_unit_test, 3.6 min"]:::rerun
+    srv["server tests (server uses v1)<br/>3 targets rerun"]:::rerun
+    v2t["v2 tests<br/>0 of 29 targets, cached"]:::cached
+    conf["Conformance checks<br/>0 of 51 targets, cached"]:::cached
+    hyg["rustfmt + cargo-machete<br/>2 targets"]:::always
+  end
+
+  v1src --> v1t
+  v1src --> srv
+  v2src --> v2t
+  v2src --> conf
+  fix --> conf
+
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+```
+
+**What reruns: one v2 parser file changed**
+
+```mermaid
+flowchart LR
+  v1src["parsers/v1"]:::cached
+  v2src["parsers/v2: Qwen3 Coder parser (edited)"]:::changed
+  fix["Conformance YAML"]:::cached
+
+  subgraph BazelJob["bazel-rust job: 43 of 237 targets, 7.5 min"]
+    direction TB
+    v1t["v1 tests<br/>0 of 14 targets, cached"]:::cached
+    v2t["v2 tests<br/>28 of 29 targets rerun"]:::rerun
+    conf["Conformance checks that call v2<br/>8 of 51 targets rerun"]:::rerun
+    srv["server + renderer tests (use v2)<br/>5 targets rerun"]:::rerun
+    hyg["rustfmt + cargo-machete<br/>2 targets"]:::always
+  end
+
+  v1src --> v1t
+  v2src --> v2t
+  v2src --> conf
+  v2src --> srv
+  fix --> conf
+
+  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
+  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
+  classDef cached fill:#d4f0d4,stroke:#393,color:#000
+  classDef always fill:#e6dcf5,stroke:#73c,color:#000
+```
+
+```mermaid
+xychart-beta
+  title "One parser file changed (minutes, same machine)"
+  x-axis ["Before: Cargo rust job", "After: Bazel, v1 change", "After: Bazel, v2 change", "After: smaller Cargo job"]
+  y-axis "Minutes" 0 --> 30
+  bar [25.1, 4.2, 7.5, 10.3]
+```
+
+| What a push changes (measured) | Before Bazel: Cargo `rust` job | After: Bazel targets rerun | v1 targets | v2 targets | Conformance targets | After: Bazel time | After: test time, added up |
+| -- | -- | -- | -- | -- | -- | -- | -- |
+| One v1 parser file | 25.1 min, every test | 15 of 237 | 10 of 14 | 0 of 29 | 0 of 51 | 4.2 min | 5.1 min |
+| One v2 parser file | 24.6-25.2 min, every test | 43 of 237 | 0 of 14 | 28 of 29 | 8 of 51 | 7.5 min | 18.4 min |
+| Multimodal only (#793) | 5.4 min, multimodal tests only | 9 of 237 | 0 of 14 | 0 of 29 | 0 of 51 | 1.8 min | 1.9 min |
+| Nothing cached yet (all of `main`) | 24.2 min, every test | 237 of 237 | 14 of 14 | 29 of 29 | 51 of 51 | 14.7 min | 33.2 min |
+
+The smaller Cargo job still runs next to Bazel for Rust changes and took 10.3 min, so today it sets the wait. A multimodal-only push doesn't need it. "Test time, added up" is every rerun target's time as if they ran one after another.
+
+## What it saves on real PRs
+
+I took the last 20 PRs merged before #677 and replayed the files each one changed onto today's `main`. The old job and the new jobs ran on the same machine, each from `main`'s cached results, and each "before" run used the same job mode CI used for that PR. 17 gave valid runs.
+
+```mermaid
+xychart-beta
+  title "Bars: before Bazel. Line: after Bazel (minutes, same machine)"
+  x-axis ["820", "824", "844", "795", "838", "807", "793", "816", "808", "778", "817", "800", "818", "799", "819", "792", "754"]
+  y-axis "Minutes" 0 --> 30
+  bar [25.0, 25.1, 25.0, 24.7, 24.7, 24.8, 5.4, 24.8, 24.7, 24.9, 25.1, 25.1, 24.8, 24.6, 24.6, 5.0, 25.2]
+  line [10.3, 10.4, 10.4, 10.3, 10.2, 10.3, 1.8, 10.4, 10.2, 10.4, 10.4, 10.3, 10.2, 10.2, 0.1, 1.1, 10.4]
+```
+
+| 17 PRs | `rust` job on CI back then (range) | Same machine, before Bazel (average) | Same machine, after Bazel (average) |
 | -- | -- | -- | -- |
 | All 17 | 13.0-47.9 min | 22.6 min | 8.7 min |
 | Rust code (10 PRs) | 13.0-47.9 min | 21.0 min | 8.6 min |
@@ -117,15 +287,18 @@ On the same machine, the old Cargo `rust` job took 22.6 min on average and Bazel
 | Conformance fixture data (1 PR) | 38.2 min | 24.7 min | 10.3 min |
 | Re-push with nothing changed | not measured | 24.2 min | 11.9 min |
 
-The CI column swings a lot, so I don't compare against its average. In 7 of the 15 full runs, CI found an exact cached build and the job averaged 29.5 min. In the other 8 it didn't, and the job averaged 38.2 min. The two multimodal-only PRs ran the smaller job and took 13.0 and 15.4 min. The job also picked up more steps between Dec 11 and Dec 15, and runs landed on 5 different runners. On one machine with a warm cache, the same old job took 24.6 to 25.2 min every time, so the before and after columns from this machine are the fair comparison.
+The flat line at about 10.3 min is the smaller Cargo job. The Bazel job itself averaged 3.6 min. The two multimodal PRs (#792, #793) and the `CODEOWNERS` change (#819) didn't need the Cargo job at all and finished in 0.1 to 1.8 min. So moving the rest of that Cargo job into Bazel is the next big cut.
 
-The Cargo job that's left is now the slow part. It took about 10.3 min in 14 of the 17 PRs, while the Bazel job averaged 3.6 min. The two multimodal PRs (#792, #793) and the `CODEOWNERS` change (#819) didn't need the Cargo job at all and finished in 0.1 to 1.8 min, versus 5.0 to 24.6 min before. Moving the rest of that Cargo job into Bazel is the next big cut. Per-PR numbers are in [Appendix C](#appendix-c-per-pr-replay-numbers).
+I compare the two same-machine columns, not CI. CI times for the same old job swung from 13.0 to 47.9 min. A missed cache was the biggest cause (29.5 min average with an exact cache hit, 38.2 without), and the job also gained steps between Dec 11 and Dec 15. No runner was consistently slower: across 866 `rust` jobs from Nov 20 to Dec 17, the five Fastchecker runners stayed within about 2 to 3 min of each other week to week. Per-PR numbers and caveats are in [Appendix C](#appendix-c-per-pr-replay-numbers).
 
-Caveats:
+## Measured on CI
 
-* #780, #805, and #822 are left out. The replay appends a blank line or comment to each changed file, and those PRs change fixtures that tests compare byte for byte, so the replay itself broke those tests.
-* Several Rust PRs reran only the formatting and doc tests in Bazel (0.4 min). I think Bazel reused the rest because an appended comment didn't change the compiled crate. A real code change would take longer, about 4 to 8 min like the examples in Appendix A. That doesn't change the after column for those PRs, because the 10.3 min Cargo job is longer either way. It does for #792 (1.1 min), which would be closer to #793's 1.8 min.
-* This covers the `rust` job only. The conformance jobs aren't in these numbers.
+* Re-push with nothing changed: `bazel-rust` reran 0 of 105 test targets in 1.2 min, versus 13.5 min with no cache.
+* README-only push: the Bazel job reran 0 of 73 tests and finished in 1.3 min.
+* release-plz version bump (`Cargo.toml`, `Cargo.lock`, `CHANGELOG.md` only): reruns 2 of 119 test targets instead of 22, about 0.3 min. The 2 are `cargo-deny` and `cargo-machete`, which check `Cargo.lock` on purpose.
+* Conformance fixtures in Bazel ([run 49198393979](https://github.com/ai-dynamo/frontend-crates/actions/runs/49198393979)): the leftover `conformance-fixtures` job only runs the 40 test functions Bazel can't sandbox yet (they need git history, Node, or a browser), and it took 1.3 min instead of 9.8 to 18.0 min.
+* Whole CI run on `main`: 16.9 min with #678 versus 26.5 min with #677 alone, one run each, both with an empty Bazel cache.
+* Cache budget: the repository's GitHub Actions cache limit went from 10 GB to 50 GB on 2026-12-01. Each open PR keeps one pruned Bazel entry (about 1.4 GB). A workflow that never runs PR code deletes a PR's older entries after each run and all of them when the PR closes, so the PR entries don't push out `main`'s. Cargo's own caches are about 6.4 GB each and are most of the 47.5 GB in use today.
 
 ## Modeled over the last 8 weeks
 
@@ -135,6 +308,20 @@ This is a model, not a CI measurement. I replayed the 1,717 CI runs from the las
 * That's slower than the 13.5 min green run. Most pushes change Rust code, so Bazel rebuilds and reruns Rust targets too.
 * Bazel is now the longest job in 42% of runs, Cargo `rust` in 37%, and conformance in 21%.
 * Two targets cost the most, at 27.7 test-minutes each. `fixture_cross_family` reruns whenever any parser family's YAML changes, and `parsers_v1_unit_test` reruns on any v1 parser change. Splitting them would cut the most Bazel time.
+
+## End state of the rollout (estimate, not measured)
+
+| What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel end state (estimate): tests run | Bazel end state (estimate): serial time | Bazel end state (estimate): parallel on CI |
+| -- | -- | -- | -- | -- | -- | -- | -- |
+| Docs only (`*.md`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | 0 | 0.0 min | 1.0-3.0 min |
+| One parser's code only | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~150-200 | 1.0-2.5 min | 5.0-8.0 min |
+| One conformance YAML file | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~350 | 70.0-75.0 min | 13.0-16.0 min |
+| Shared parser code | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~1,700 | ~11.0 min | 10.0-14.0 min |
+| Nothing cached yet (cold start) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~7,300 | ~225.0 min | 25.0-30.0 min |
+
+Serial test time adds up the time of every test as if they ran one after another; it is the compute a push costs. Parallel on CI is the wall-clock time you wait for the whole CI run, with jobs running side by side. Today's numbers come from CI logs of a recent `main` run: the Cargo job ran 3,961 Rust tests with 44.3 min of serial test time (measured, summed per test), and the Python conformance jobs ran about 3,300 tests with about 3 hours of serial time (estimated from each shard's pytest wall time times its worker count). A YAML change stays expensive in serial time because the browser checks cover the whole website; splitting those per family is a later step.
+
+Even a docs-only push takes 1.0-3.0 min: CI still starts a runner, checks out the repository with its LFS files, restores the cache, starts Bazel, and runs the PR title and DCO checks. Rust style checks (rustfmt and clippy) and Cargo hygiene checks (cargo-deny and cargo-machete) are cached per crate, so they rerun only when that crate's code or the Cargo files change. Publishing the conformance website and releasing crates run on `main` only. Today every push pays the full run, because nothing is skipped; the range is runner speed, measured on recent `main` and PR runs, not counting time waiting for a runner. The Bazel estimates assume the end state of the rollout below: per-parser targets, conformance inputs declared in Bazel, the remaining Cargo-only checks moved into Bazel, and the slow browser shards rebalanced. A YAML change still rebuilds the conformance website (6.2 min measured) and reruns the browser checks that read it, which is why it costs more than a code change.
 
 ## Rollout and status
 
@@ -229,140 +416,7 @@ Build a per-test coverage map (for example from `cargo llvm-cov`) and run only t
 
 Buck2 with reindeer and Nix with crane can also cache per crate from Cargo metadata. Bazel was picked because rules_rust and crate_universe are widely used, and Bazel's sandbox enforces declared inputs. We haven't measured the other two on this repository.
 
-# Appendix A: worked example and what has to land
-
-## Example: a v1 parser change runs no v2 tests, and the reverse
-
-A push that changes one v1 parser file reruns 15 of 237 Bazel test targets in 4.2 min, and none of them are v2 tests. A push that changes one v2 parser file reruns 43 of 237 in 7.5 min, and none of them are v1 tests. Before Bazel, both pushes ran the whole Cargo job, every crate and every test, in about 25 min.
-
-That works because `parsers/v1` and `parsers/v2` are separate crates, and Bazel's graph shows that nothing in v2 reads v1's code. A v1 change reruns v1's tests and the `server` tests, because `server` uses v1. A v2 change reruns v2's tests, the conformance checks that call v2, and the `server` and `renderer` tests that use v2.
-
-I measured both on one machine (an i9-14900K held to 8 CPUs, like the CI runner), starting from `main`'s cached results. The v1 file is `parsers/v1/src/tool_calling/xml/minimax_m3_parser.rs` and the v2 file is `parsers/v2/src/tool_calling/qwen3_coder.rs`.
-
-**Color legend:** red = changed in this push; orange = reruns; green = reused from the cache, no rerun; purple = runs on every push; blue = runs on main only, not on PRs; grey = no test reads it. Each box shows the measured number of test targets and time.
-
-**Legend**
-
-```mermaid
-flowchart LR
-  L1["Changed in this push"]:::changed ~~~ L2["Reruns"]:::rerun ~~~ L3["Reused from cache, 0.0 min"]:::cached ~~~ L4["Runs on every push"]:::always ~~~ L5b["Runs on main only, not on PRs"]:::mainonly ~~~ L5["No test reads it"]:::neutral
-  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
-  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
-  classDef cached fill:#d4f0d4,stroke:#393,color:#000
-  classDef always fill:#e6dcf5,stroke:#73c,color:#000
-  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
-  classDef neutral fill:#eeeeee,stroke:#999,color:#000
-```
-
-**How CI runs a push**
-
-```mermaid
-flowchart LR
-  push(["Push or PR update"]):::always
-  setup["Runner start, checkout with LFS,<br/>cache restore, Bazel startup<br/>~1.0-2.0 min"]:::always
-  prchecks["PR title + DCO sign-off checks<br/>~0.1 min"]:::always
-  scope["CI action: prepare<br/>tools/bazel/ci.sh scope asks Bazel<br/>which checks this push affects"]:::always
-  bazeljob["CI job: bazel-rust<br/>Rust tests, parity, rustfmt, clippy,<br/>cargo-deny, cargo-machete"]:::always
-  confjob["CI job: conformance<br/>Python fixture checks, website build,<br/>browser checks"]:::always
-  release["main only: release changed crates<br/>to crates.io (Cargo + release-plz)"]:::mainonly
-  pages["main only: deploy the conformance<br/>website to GitHub Pages"]:::mainonly
-
-  push --> setup
-  push --> prchecks
-  docs["Docs-only push (README.md, other *.md):<br/>no test reads them, so only the<br/>purple steps run, ~1.0-3.0 min"]:::neutral
-  push -.-> docs
-  setup --> scope
-  scope --> bazeljob
-  scope --> confjob
-  bazeljob --> release
-  confjob --> pages
-
-  classDef always fill:#e6dcf5,stroke:#73c,color:#000
-  classDef neutral fill:#eeeeee,stroke:#999,color:#000
-  classDef mainonly fill:#d6e4f5,stroke:#36c,color:#000
-```
-
-**What reruns: one v1 parser file changed**
-
-```mermaid
-flowchart LR
-  v1src["parsers/v1: MiniMax M3 parser (edited)"]:::changed
-  v2src["parsers/v2"]:::cached
-  fix["Conformance YAML"]:::cached
-
-  subgraph BazelJob["bazel-rust job: 15 of 237 targets, 4.2 min"]
-    direction TB
-    v1t["v1 tests<br/>10 of 14 targets rerun<br/>longest: parsers_v1_unit_test, 3.6 min"]:::rerun
-    srv["server tests (server uses v1)<br/>3 targets rerun"]:::rerun
-    v2t["v2 tests<br/>0 of 29 targets, cached"]:::cached
-    conf["Conformance checks<br/>0 of 51 targets, cached"]:::cached
-    hyg["rustfmt + cargo-machete<br/>2 targets"]:::always
-  end
-
-  v1src --> v1t
-  v1src --> srv
-  v2src --> v2t
-  v2src --> conf
-  fix --> conf
-
-  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
-  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
-  classDef cached fill:#d4f0d4,stroke:#393,color:#000
-  classDef always fill:#e6dcf5,stroke:#73c,color:#000
-```
-
-**What reruns: one v2 parser file changed**
-
-```mermaid
-flowchart LR
-  v1src["parsers/v1"]:::cached
-  v2src["parsers/v2: Qwen3 Coder parser (edited)"]:::changed
-  fix["Conformance YAML"]:::cached
-
-  subgraph BazelJob["bazel-rust job: 43 of 237 targets, 7.5 min"]
-    direction TB
-    v1t["v1 tests<br/>0 of 14 targets, cached"]:::cached
-    v2t["v2 tests<br/>28 of 29 targets rerun"]:::rerun
-    conf["Conformance checks that call v2<br/>8 of 51 targets rerun"]:::rerun
-    srv["server + renderer tests (use v2)<br/>5 targets rerun"]:::rerun
-    hyg["rustfmt + cargo-machete<br/>2 targets"]:::always
-  end
-
-  v1src --> v1t
-  v2src --> v2t
-  v2src --> conf
-  v2src --> srv
-  fix --> conf
-
-  classDef changed fill:#f8d0d0,stroke:#c33,color:#000
-  classDef rerun fill:#fde2b8,stroke:#c80,color:#000
-  classDef cached fill:#d4f0d4,stroke:#393,color:#000
-  classDef always fill:#e6dcf5,stroke:#73c,color:#000
-```
-
-| What a push changes (measured) | Before Bazel: Cargo `rust` job | After: Bazel targets rerun | v1 targets | v2 targets | Conformance targets | After: Bazel time | After: test time, added up |
-| -- | -- | -- | -- | -- | -- | -- | -- |
-| One v1 parser file | 25.1 min, every test | 15 of 237 | 10 of 14 | 0 of 29 | 0 of 51 | 4.2 min | 5.1 min |
-| One v2 parser file | 24.6-25.2 min, every test | 43 of 237 | 0 of 14 | 28 of 29 | 8 of 51 | 7.5 min | 18.4 min |
-| Multimodal only (#793) | 5.4 min, multimodal tests only | 9 of 237 | 0 of 14 | 0 of 29 | 0 of 51 | 1.8 min | 1.9 min |
-| Nothing cached yet (all of `main`) | 24.2 min, every test | 237 of 237 | 14 of 14 | 29 of 29 | 51 of 51 | 14.7 min | 33.2 min |
-
-The smaller Cargo job still runs next to Bazel for the v1 and v2 changes and took 10.3 min for the v1 change, so today it sets the wait. A multimodal-only push doesn't need it. "Test time, added up" is every rerun target's time as if they ran one after another.
-
-**Estimate for the end state of the rollout (not measured)**
-
-| What a push changes | Today: tests run | Today: serial time | Today: parallel on CI |   | Bazel end state (estimate): tests run | Bazel end state (estimate): serial time | Bazel end state (estimate): parallel on CI |
-| -- | -- | -- | -- | -- | -- | -- | -- |
-| Docs only (`*.md`) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | 0 | 0.0 min | 1.0-3.0 min |
-| One conformance YAML file | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~350 | 70.0-75.0 min | 13.0-16.0 min |
-| Shared parser code | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~1,700 | ~11.0 min | 10.0-14.0 min |
-| Nothing cached yet (cold start) | ~7,300 | ~225.0 min | 25.0-38.0 min |   | ~7,300 | ~225.0 min | 25.0-30.0 min |
-
-Serial test time adds up the time of every test as if they ran one after another; it is the compute a push costs. Parallel on CI is the wall-clock time you wait for the whole CI run, with jobs running side by side. Today's numbers come from CI logs of a recent `main` run: the Cargo job ran 3,961 Rust tests with 44.3 min of serial test time (measured, summed per test), and the Python conformance jobs ran about 3,300 tests with about 3 hours of serial time (estimated from each shard's pytest wall time times its worker count). A YAML change stays expensive in serial time because the browser checks cover the whole website; splitting those per family is a later step.
-
-Even a docs-only push takes 1.0-3.0 min: CI still starts a runner, checks out the repository with its LFS files, restores the cache, starts Bazel, and runs the PR title and DCO checks. Rust style checks (rustfmt and clippy) and Cargo hygiene checks (cargo-deny and cargo-machete) are cached per crate, so they rerun only when that crate's code or the Cargo files change. Publishing the conformance website and releasing crates run on `main` only. Today every push pays the full run, because nothing is skipped; the range is runner speed, measured on recent `main` and PR runs, not counting time waiting for a runner. The Bazel estimates assume the end state of the rollout below: per-parser targets, conformance inputs declared in Bazel, the remaining Cargo-only checks moved into Bazel, and the slow browser shards rebalanced. A YAML change still rebuilds the conformance website (6.2 min measured) and reruns the browser checks that read it, which is why it costs more than a code change.
-
-## What has to land, and how Bazel picks it up
+# Appendix A: what has to land, and how Bazel picks it up
 
 Bazel only knows what the build files tell it. This is the list of files, what each one does, and how Bazel reads them on a CI run.
 
@@ -549,3 +603,9 @@ Measured on one machine (an i9-14900K held to 8 CPUs), each run starting from `m
 | #819 | `CODEOWNERS` | 26.3 min | hit | 24.6 min | 0 of 237 | 0.1 min | not needed | 0.1 min |
 | #792 | multimodal, Rust | 13.0 min | miss | 5.0 min (multimodal mode) | 3 of 237 | 1.1 min | not needed | 1.1 min |
 | #754 | v2 Solar Open2 parser + fixtures | 26.2 min | hit | 25.2 min | 78 of 237 | 8.3 min | 10.4 min | 10.4 min |
+
+Caveats:
+
+* #780, #805, and #822 are left out. The replay appends a blank line or comment to each changed file, and those PRs change fixtures that tests compare byte for byte, so the replay itself broke those tests.
+* Several Rust PRs reran only the formatting and doc tests in Bazel (0.4 min). I think Bazel reused the rest because an appended comment didn't change the compiled crate. A real code change would take longer, about 4 to 8 min like the v1 and v2 examples in the Proposal. That doesn't change the after column for those PRs, because the 10.3 min Cargo job is longer either way. It does for #792 (1.1 min), which would be closer to #793's 1.8 min.
+* This covers the `rust` job only. The conformance jobs aren't in these numbers.
